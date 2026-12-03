@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from .ocr import HAS_PADDLE, PrintedOCREngine
-from .preprocessing import preprocess_image
+from .preprocessing import preprocess_image_array
 from .schemas import MedicationItem, PrescriptionData
 from .vision_model import VisionModelEngine, _resolve_gemini_api_key
 from app.core.config import settings
@@ -165,7 +165,8 @@ def extract_prescription(
 ) -> PrescriptionData:
     """End-to-end M2 -> M3 -> M4 pipeline returning validated PrescriptionData."""
     mode = (mode or settings.OCR_MODE).lower()
-    img = preprocess_image(image_source) if preprocess else image_source
+    max_side = getattr(settings, "OCR_MAX_SIDE", 1280)
+    img = preprocess_image_array(image_source, max_side=max_side) if preprocess else image_source
 
     if mode == "printed" and not use_mock and not HAS_PADDLE:
         api_key = _resolve_gemini_api_key()

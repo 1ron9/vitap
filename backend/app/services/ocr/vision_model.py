@@ -148,7 +148,19 @@ class VisionModelEngine:
             except Exception as exc:
                 last_exc = exc
                 msg = str(exc).lower()
-                if any(code in msg for code in ("429", "quota", "resourceexhausted", "404", "not found")):
+                if any(
+                    code in msg
+                    for code in (
+                        "429",
+                        "quota",
+                        "resourceexhausted",
+                        "404",
+                        "not found",
+                        "503",
+                        "unavailable",
+                        "overloaded",
+                    )
+                ):
                     continue
                 raise
         if last_exc is not None:

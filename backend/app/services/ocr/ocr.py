@@ -1,13 +1,15 @@
-"""M3. Printed OCR Engine (PaddleOCR wrapper with safe fallback)."""
+"""M3. Printed OCR Engine (PaddleOCR 3.x wrapper optimized for < 3s CPU latency)."""
 
+import os
 from pathlib import Path
-from typing import Any, Dict, List, Union
+from typing import Any, Dict, List, Optional, Union
 import numpy as np
 
-from .preprocessing import load_image
+from .preprocessing import load_image_array
 
 try:
     from paddleocr import PaddleOCR
+
     HAS_PADDLE = True
 except (ImportError, OSError):
     HAS_PADDLE = False
@@ -26,13 +28,67 @@ DEFAULT_MOCK_LINES = [
 _PADDLE_CACHE: Dict[tuple, Any] = {}
 
 
-class PrintedOCREngine:
-    """Wrapper for PaddleOCR 3.x to recognize printed prescription text."""
+def _default_det_model() -> Optional[str]:
+    val = os.getenv("OCR_DET_MODEL")
+    if val is not None:
+        return val.strip() or None
+    try:
+        from app.core.config import settings
 
-    def __init__(self, lang: str = "vi", device: str = "cpu", use_mock: bool = False):
+        return getattr(settings, "OCR_DET_MODEL", "PP-OCRv5_mobile_det")
+    except Exception:
+        return "PP-OCRv5_mobile_det"
+
+
+def _default_max_side() -> int:
+    try:
+        from app.core.config import settings
+
+        return int(getattr(settings, "OCR_MAX_SIDE", 1280))
+    except Exception:
+        return 1280
+
+
+def _default_cpu_threads() -> int:
+    try:
+        from app.core.config import settings
+
+        return int(getattr(settings, "OCR_CPU_THREADS", max(4, min(8, os.cpu_count() or 4))))
+    except Exception:
+        return max(4, min(8, os.cpu_count() or 4))
+
+
+def _default_enable_mkldnn() -> bool:
+    try:
+        from app.core.config import settings
+
+        return bool(getattr(settings, "OCR_ENABLE_MKLDNN", True))
+    except Exception:
+        return True
+
+
+class PrintedOCREngine:
+    """Wrapper for PaddleOCR 3.x tuned for low-latency printed prescription text recognition."""
+
+    def __init__(
+        self,
+        lang: str = "vi",
+        device: str = "cpu",
+        use_mock: bool = False,
+        det_model_name: Optional[str] = None,
+        max_side: Optional[int] = None,
+        cpu_threads: Optional[int] = None,
+        enable_mkldnn: Optional[bool] = None,
+    ):
         self.lang = lang
         self.device = device
         self.use_mock = use_mock
+        is_cpu = str(device).lower().startswith("cpu")
+        self.det_model_name = det_model_name if det_model_name is not None else (_default_det_model() if is_cpu else None)
+        self.max_side = max_side or _default_max_side()
+        self.cpu_threads = cpu_threads or _default_cpu_threads()
+        self.enable_mkldnn = _default_enable_mkldnn() if enable_mkldnn is None else enable_mkldnn
+
         if not self.use_mock and not HAS_PADDLE:
             raise RuntimeError(
                 "PaddleOCR is unavailable. Install backend/requirements-ocr.txt "
@@ -40,28 +96,59 @@ class PrintedOCREngine:
             )
         self._ocr = None
 
-    def _init_paddle(self):
+    def _build_paddle_instance(self) -> Any:
+        base_kwargs: Dict[str, Any] = {
+            "lang": self.lang,
+            "device": self.device,
+            "use_doc_orientation_classify": False,
+            "use_doc_unwarping": False,
+            "use_textline_orientation": False,
+        }
+        fast_kwargs: Dict[str, Any] = dict(base_kwargs)
+        if self.det_model_name:
+            fast_kwargs["text_detection_model_name"] = self.det_model_name
+        if self.max_side:
+            fast_kwargs["text_det_limit_side_len"] = self.max_side
+            fast_kwargs["text_det_limit_type"] = "max"
+
+        is_cpu = str(self.device).lower().startswith("cpu")
+        if is_cpu:
+            cpu_kwargs = dict(fast_kwargs)
+            cpu_kwargs["enable_mkldnn"] = self.enable_mkldnn
+            cpu_kwargs["cpu_threads"] = self.cpu_threads
+            try:
+                return PaddleOCR(**cpu_kwargs)
+            except (TypeError, ValueError):
+                pass
+
+        try:
+            return PaddleOCR(**fast_kwargs)
+        except (TypeError, ValueError):
+            return PaddleOCR(**base_kwargs)
+
+    def _init_paddle(self) -> None:
         if self._ocr is None and HAS_PADDLE and not self.use_mock:
-            cache_key = (id(PaddleOCR), self.lang, self.device)
+            cache_key = (
+                id(PaddleOCR),
+                self.lang,
+                self.device,
+                self.det_model_name,
+                self.max_side,
+                self.cpu_threads,
+                self.enable_mkldnn,
+            )
             if cache_key not in _PADDLE_CACHE:
-                _PADDLE_CACHE[cache_key] = PaddleOCR(
-                    lang=self.lang,
-                    device=self.device,
-                    use_doc_orientation_classify=False,
-                    use_doc_unwarping=False,
-                    use_textline_orientation=False,
-                )
+                _PADDLE_CACHE[cache_key] = self._build_paddle_instance()
             self._ocr = _PADDLE_CACHE[cache_key]
 
     def extract_lines(self, image_source: Union[str, Path, Any]) -> List[Dict[str, Any]]:
         """Run OCR on an image and return detected text lines with confidence scores."""
-        img = load_image(image_source)
+        img_np = load_image_array(image_source)
 
         if self.use_mock:
             return list(DEFAULT_MOCK_LINES)
 
         self._init_paddle()
-        img_np = np.array(img)
         result = self._ocr.predict(input=img_np)
 
         lines: List[Dict[str, Any]] = []
@@ -76,7 +163,11 @@ class PrintedOCREngine:
             boxes = page_result.get("rec_polys", page_result.get("rec_boxes", []))
             for index, text in enumerate(texts):
                 conf = confidences[index] if index < len(confidences) else 0.0
-                bbox = boxes[index].tolist() if index < len(boxes) and hasattr(boxes[index], "tolist") else (boxes[index] if index < len(boxes) else None)
+                bbox = (
+                    boxes[index].tolist()
+                    if index < len(boxes) and hasattr(boxes[index], "tolist")
+                    else (boxes[index] if index < len(boxes) else None)
+                )
                 if text and str(text).strip():
                     lines.append({
                         "text": str(text).strip(),

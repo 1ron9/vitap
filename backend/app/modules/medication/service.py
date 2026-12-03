@@ -22,15 +22,23 @@ from app.modules.medication.schemas import (
     OcrReviewRequest,
     OcrReviewResponse,
 )
-from app.services.fuzzy_matcher import calculate_similarity
+from app.services.fuzzy_matcher import calculate_similarity, normalize_drug_core_name
 from app.services.ocr.scanner import extract_full_prescription
 from app.services.ocr.schemas import MedicationItem
 from app.shared.principal import require_ai_consent
 from app.workers.models import BackgroundJob
+from app.modules.medication.entity_resolver import (
+    DrugCandidateRecord,
+    DrugEntityResolver,
+)
+from app.services.ocr.threshold_config import M2ThresholdSettings
+
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 DEFAULT_DRAFT_TTL_HOURS = 24
-
+# Singleton settings & resolver loaded once per process
+_M2_SETTINGS = M2ThresholdSettings.load()
+_DRUG_RESOLVER = DrugEntityResolver(_M2_SETTINGS)
 
 def _to_utc(value: Optional[datetime]) -> Optional[datetime]:
     if value is None:
@@ -128,24 +136,29 @@ class MedicationOcrService:
         cleaned = (query_name or "").strip().lower()
         if not cleaned:
             return []
+        core = normalize_drug_core_name(query_name)
+        search_term = core or cleaned
+        min_sim = _M2_SETTINGS.entity_resolution.pg_trgm_min_similarity
 
         dialect = db.bind.dialect.name if db.bind is not None else ""
         if dialect == "postgresql":
-            sim_brand = func.similarity(func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), cleaned)
-            sim_generic = func.similarity(func.coalesce(Drugs.generic_name, ""), cleaned)
+            sim_brand = func.similarity(
+                func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), search_term
+            )
+            sim_generic = func.similarity(func.coalesce(Drugs.generic_name, ""), search_term)
             best_sim = func.greatest(sim_brand, sim_generic)
             return (
                 db.query(Drugs)
                 .filter(
                     or_(
-                        sim_brand >= 0.3,
-                        sim_generic >= 0.3,
-                        Drugs.brand_name.ilike(f"%{cleaned}%"),
-                        Drugs.generic_name.ilike(f"%{cleaned}%"),
+                        sim_brand >= min_sim,
+                        sim_generic >= min_sim,
+                        Drugs.brand_name.ilike(f"%{search_term}%"),
+                        Drugs.generic_name.ilike(f"%{search_term}%"),
                     )
                 )
                 .order_by(best_sim.desc(), Drugs.brand_name.asc())
-                .limit(25)
+                .limit(30)
                 .all()
             )
 
@@ -153,17 +166,22 @@ class MedicationOcrService:
         results: List[Drugs] = []
         seen_ids = set()
 
-        tokens = [t for t in cleaned.replace("-", " ").replace(".", " ").split() if len(t) >= 2]
-        primary_tok = tokens[0] if tokens else cleaned
+        tokens = [t for t in search_term.replace("-", " ").replace(".", " ").split() if len(t) >= 2]
+        primary_tok = tokens[0] if tokens else search_term
         tier1_filters = [
-            Drugs.normalized_brand_name.ilike(f"{cleaned}%"),
-            Drugs.brand_name.ilike(f"{cleaned}%"),
-            Drugs.generic_name.ilike(f"{cleaned}%"),
-            Drugs.normalized_brand_name.ilike(f"%{cleaned}%"),
-            Drugs.brand_name.ilike(f"%{cleaned}%"),
-            Drugs.generic_name.ilike(f"%{cleaned}%"),
+            Drugs.normalized_brand_name.ilike(f"{search_term}%"),
+            Drugs.brand_name.ilike(f"{search_term}%"),
+            Drugs.generic_name.ilike(f"{search_term}%"),
+            Drugs.normalized_brand_name.ilike(f"%{search_term}%"),
+            Drugs.brand_name.ilike(f"%{search_term}%"),
+            Drugs.generic_name.ilike(f"%{search_term}%"),
         ]
-        if primary_tok and primary_tok != cleaned:
+        if cleaned != search_term:
+            tier1_filters.extend([
+                Drugs.brand_name.ilike(f"%{cleaned}%"),
+                Drugs.generic_name.ilike(f"%{cleaned}%"),
+            ])
+        if primary_tok and primary_tok != search_term:
             tier1_filters.extend([
                 Drugs.normalized_brand_name.ilike(f"{primary_tok}%"),
                 Drugs.brand_name.ilike(f"{primary_tok}%"),
@@ -175,10 +193,10 @@ class MedicationOcrService:
                 seen_ids.add(drug.id)
                 results.append(drug)
 
-        alnum = "".join(ch for ch in cleaned if ch.isalnum())
+        alnum = "".join(ch for ch in search_term if ch.isalnum())
         grams = set()
         if len(alnum) <= 3:
-            grams.add(alnum or cleaned)
+            grams.add(alnum or search_term)
         else:
             grams.add(alnum[:4] if len(alnum) >= 4 else alnum[:3])
             grams.add(alnum[1:4])
@@ -196,82 +214,71 @@ class MedicationOcrService:
             filters.append(Drugs.brand_name.ilike(pattern))
             filters.append(Drugs.generic_name.ilike(pattern))
 
-        if filters and len(results) < 100:
-            for drug in db.query(Drugs).filter(or_(*filters)).limit(100 - len(results)).all():
+        if filters and len(results) < 80:
+            for drug in db.query(Drugs).filter(or_(*filters)).limit(80 - len(results)).all():
                 if drug.id not in seen_ids:
                     seen_ids.add(drug.id)
                     results.append(drug)
         return results
 
     @classmethod
-    def _resolve_drug_entity(cls, med: Any, db: Session) -> Tuple[Optional[UUID], str, List[Dict[str, Any]]]:
-        """Resolve extracted medication against brand_name and generic_name with LASA safety guard."""
-        raw_name = (med.drug_name or "").strip()
-        raw_strength = (med.strength or "").strip()
-        q_norm = raw_name.lower()
-        q_first = next((ch for ch in q_norm if ch.isalnum()), "")
+    def _resolve_drug_entity_with_lasa(
+        cls,
+        med: Any,
+        db: Session,
+    ) -> Tuple[Optional[UUID], str, List[Dict[str, Any]], Dict[str, Any]]:
+        """Resolve extracted medication against candidate drugs with LASA safety guard."""
+        raw_name = (getattr(med, "drug_name", "") or "").strip()
+        raw_strength = (getattr(med, "strength", None) or "")
+        raw_strength_opt = raw_strength.strip() or None
+        if not raw_name:
+            return None, "UNRESOLVED_DRUG", [], {}
 
-        query_variants = [raw_name]
-        if raw_strength:
-            compact_str = raw_strength.replace(" ", "")
-            num_prefix = "".join(ch for ch in compact_str if ch.isdigit() or ch in ".,/")
-            for variant in (
-                f"{raw_name} {raw_strength}".strip(),
-                f"{raw_name} {compact_str}".strip(),
-                f"{raw_name} {num_prefix}".strip() if num_prefix else "",
-            ):
-                if variant and variant not in query_variants:
-                    query_variants.append(variant)
+        orm_rows = cls._query_candidate_drugs(db, raw_name)
+        records = [DrugCandidateRecord.from_orm(row) for row in orm_rows]
+        outcome = _DRUG_RESOLVER.resolve(
+            raw_name=raw_name,
+            raw_strength=raw_strength_opt,
+            candidates=records,
+        )
+        cand_id_str, status, candidates_dto, lasa_meta = outcome.to_service_tuple()
 
-        candidate_drugs = cls._query_candidate_drugs(db, raw_name)
-        best_match_id: Optional[UUID] = None
-        best_score = 0.0
-        best_first_char_ok = False
-        candidates_list: List[Dict[str, Any]] = []
+        resolved_uuid: Optional[UUID] = None
+        if status == "MATCHED" and cand_id_str:
+            resolved_uuid = UUID(str(cand_id_str))
+        elif status == "AMBIGUOUS" and outcome.candidates:
+            resolved_uuid = UUID(str(outcome.candidates[0].drug.drug_id))
 
-        for drug in candidate_drugs:
-            brand_target = drug.normalized_brand_name or drug.brand_name or ""
-            generic_target = drug.generic_name or ""
+        return resolved_uuid, status, candidates_dto, lasa_meta
 
-            scores: List[Tuple[float, str]] = []
-            for qv in query_variants:
-                if brand_target:
-                    scores.append((calculate_similarity(qv, brand_target), brand_target))
-                if generic_target:
-                    scores.append((calculate_similarity(qv, generic_target), generic_target))
+    @classmethod
+    def _resolve_drug_entity(
+        cls,
+        med: Any,
+        db: Session,
+    ) -> Tuple[Optional[UUID], str, List[Dict[str, Any]]]:
+        """Backward-compatible 3-tuple wrapper around `_resolve_drug_entity_with_lasa`."""
+        resolved_uuid, status, candidates_dto, _ = cls._resolve_drug_entity_with_lasa(med, db)
+        return resolved_uuid, status, candidates_dto
 
-            if not scores:
-                continue
+    @classmethod
+    async def resolve_drug_entity(
+        cls,
+        db: Any,
+        raw_name: str,
+        raw_strength: Optional[str],
+        query_candidate_drugs_fn: Any,
+    ) -> Tuple[Optional[str], str, List[Dict[str, Any]], Dict[str, Any]]:
+        """Async adapter when using an async candidate query callback."""
+        orm_rows = await query_candidate_drugs_fn(db, raw_name)
+        records = [DrugCandidateRecord.from_orm(row) for row in orm_rows]
+        outcome = _DRUG_RESOLVER.resolve(
+            raw_name=raw_name,
+            raw_strength=raw_strength,
+            candidates=records,
+        )
+        return outcome.to_service_tuple()
 
-            score, matched_target = max(scores, key=lambda item: item[0])
-            t_norm = matched_target.strip().lower()
-            t_first = next((ch for ch in t_norm if ch.isalnum()), "")
-            first_char_ok = bool(q_first and t_first and q_first == t_first)
-
-            if score >= 0.6:
-                candidates_list.append({
-                    "drug_id": str(drug.id),
-                    "brand_name": drug.brand_name,
-                    "generic_name": drug.generic_name,
-                    "score": round(score, 3),
-                })
-            if score > best_score:
-                best_score = score
-                best_match_id = drug.id
-                best_first_char_ok = first_char_ok
-
-        candidates_list.sort(key=lambda item: item["score"], reverse=True)
-        if best_score >= 0.85 and (best_score >= 0.99 or best_first_char_ok):
-            resolution_status = "MATCHED"
-            candidate_drug_id = best_match_id
-        elif best_score >= 0.60:
-            resolution_status = "AMBIGUOUS"
-            candidate_drug_id = best_match_id
-        else:
-            resolution_status = "UNRESOLVED_DRUG"
-            candidate_drug_id = None
-
-        return candidate_drug_id, resolution_status, candidates_list[:3]
 
     def process_prescription_upload(
         self,
@@ -382,7 +389,14 @@ class MedicationOcrService:
         for idx, med in enumerate(parsed.medications):
             med_conf = med.confidence if med.confidence is not None else 0.9
             confidences.append(med_conf)
-            candidate_drug_id, resolution_status, top_candidates = self._resolve_drug_entity(med, db)
+            candidate_drug_id, resolution_status, top_candidates, lasa_meta = (
+                self._resolve_drug_entity_with_lasa(med, db)
+            )
+            field_confs = (
+                {"lasa": lasa_meta}
+                if (lasa_meta.get("lasa_warning") or lasa_meta.get("downgrade_reasons"))
+                else None
+            )
 
             dosage = f"{med.quantity} {med.unit}" if med.quantity and med.unit else med.unit
             db.add(OcrJobItems(
@@ -396,6 +410,7 @@ class MedicationOcrService:
                 confidence=med_conf,
                 candidate_drug_id=candidate_drug_id,
                 resolution_status=resolution_status,
+                field_confidences=field_confs,
                 candidates=top_candidates or None,
                 created_at=datetime.now(timezone.utc),
             ))
