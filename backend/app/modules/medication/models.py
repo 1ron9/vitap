@@ -8,6 +8,8 @@ from app.core.database import Base
 class DrugSources(Base):
     __tablename__ = "drug_sources"
     id = Column(Uuid, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))
+    external_id = Column(String(100), unique=True)
+    dataset_version = Column(String(100))
     source_name = Column(String(255), nullable=False)
     version = Column(String(100))
     source_url = Column(Text)
@@ -18,6 +20,10 @@ class DrugSources(Base):
 class Ingredients(Base):
     __tablename__ = "ingredients"
     id = Column(Uuid, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))
+    external_id = Column(String(100), unique=True)
+    display_name_vn = Column(String(255))
+    ddinter_id = Column(String(50))
+    source_refs = Column(JSON)
     name = Column(String(255), nullable=False)
     normalized_name = Column(String(255), nullable=False, unique=True)
     atc_code = Column(String(30))
@@ -27,13 +33,16 @@ class Ingredients(Base):
 class Drugs(Base):
     __tablename__ = "drugs"
     id = Column(Uuid, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))
-    brand_name = Column(String(255), nullable=False)
-    normalized_brand_name = Column(String(255))
+    external_id = Column(String(100), unique=True)
+    brand_name = Column(Text, nullable=False)
+    normalized_brand_name = Column(Text)
     generic_name = Column(String(255))
-    dosage_form = Column(String(100))
+    dosage_form = Column(Text)
     strength = Column(String(100))
     route = Column(String(100))
-    manufacturer = Column(String(255))
+    manufacturer = Column(Text)
+    packaging = Column(Text)
+    is_herbal = Column(Boolean)
     country = Column(String(100))
     registration_number = Column(String(100))
     indications = Column(Text)
@@ -47,15 +56,20 @@ class DrugIngredients(Base):
     __tablename__ = "drug_ingredients"
     drug_id = Column(Uuid, ForeignKey("drugs.id"), primary_key=True, nullable=False)
     ingredient_id = Column(Uuid, ForeignKey("ingredients.id"), primary_key=True, nullable=False)
-    amount = Column(Numeric(12,4), primary_key=True)
-    unit = Column(String(30), primary_key=True)
+    amount = Column(Numeric(12,4))
+    unit = Column(String(30))
+    strength_raw = Column(Text)
+    parse_status = Column(String(30))
+    source_id = Column(Uuid, ForeignKey("drug_sources.id"))
 
 class DrugInteractions(Base):
     __tablename__ = "drug_interactions"
     id = Column(Uuid, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))
+    external_id = Column(String(100), unique=True)
     ingredient_a_id = Column(Uuid, ForeignKey("ingredients.id"), nullable=False)
     ingredient_b_id = Column(Uuid, ForeignKey("ingredients.id"), nullable=False)
     severity = Column(String(30), nullable=False)
+    severity_raw = Column(String(30))
     description = Column(Text, nullable=False)
     mechanism = Column(Text)
     recommendation = Column(Text)

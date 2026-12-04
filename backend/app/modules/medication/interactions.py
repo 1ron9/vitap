@@ -160,6 +160,11 @@ def check_interactions(
     dataset_version: str | None = None, coverage: ReviewedCoverage | None = None,
 ) -> InteractionReport:
     now = datetime.now(timezone.utc)
+    if dataset_version is None:
+        versions = db.scalars(
+            select(DrugSources.dataset_version).where(DrugSources.dataset_version.is_not(None)).distinct()
+        ).all()
+        dataset_version = versions[0] if len(versions) == 1 else None
     selected, ids = _selection_drugs(db, request, principal, now)
     ingredients = defaultdict(set)
     if ids:

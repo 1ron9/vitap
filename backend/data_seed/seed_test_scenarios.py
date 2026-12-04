@@ -88,22 +88,26 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
         (ing_penicillin_id, "Penicillin V", "penicillin", "J01CE02"),
     ]
 
+    ingredient_ids = {}
     for i_id, name, norm, atc in ingredients_data:
-        existing = db.get(Ingredients, i_id)
-        if not existing:
+        existing = db.scalar(select(Ingredients).where(Ingredients.normalized_name == norm))
+        if existing is None:
             db.add(Ingredients(id=i_id, name=name, normalized_name=norm, atc_code=atc, created_at=now_utc))
+        ingredient_ids[i_id] = existing.id if existing is not None else i_id
     db.flush()
+    ing_clopidogrel_id = ingredient_ids[ing_clopidogrel_id]
+    ing_omeprazole_id = ingredient_ids[ing_omeprazole_id]
+    ing_metformin_id = ingredient_ids[ing_metformin_id]
+    ing_amlodipine_id = ingredient_ids[ing_amlodipine_id]
+    ing_penicillin_id = ingredient_ids[ing_penicillin_id]
 
     # Canonical Drug-Drug Interaction: Clopidogrel + Omeprazole
     ddi_id = deterministic_uuid("ddi.clopidogrel.omeprazole")
-    existing_ddi = db.get(DrugInteractions, ddi_id)
+    a_id, b_id = sorted((ing_clopidogrel_id, ing_omeprazole_id))
+    existing_ddi = db.scalar(select(DrugInteractions).where(
+        DrugInteractions.ingredient_a_id == a_id, DrugInteractions.ingredient_b_id == b_id
+    ))
     if not existing_ddi:
-        # Check canonical ordering: ing_clopidogrel_id < ing_omeprazole_id
-        a_id, b_id = (
-            (ing_clopidogrel_id, ing_omeprazole_id)
-            if ing_clopidogrel_id < ing_omeprazole_id
-            else (ing_omeprazole_id, ing_clopidogrel_id)
-        )
         db.add(
             DrugInteractions(
                 id=ddi_id,
@@ -150,7 +154,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
     db.flush()
 
     for d_id, _, _, _, _, _, ing_id, amt, unit in drugs_data:
-        existing_di = db.get(DrugIngredients, (d_id, ing_id, amt, unit))
+        existing_di = db.get(DrugIngredients, (d_id, ing_id))
         if not existing_di:
             db.add(DrugIngredients(drug_id=d_id, ingredient_id=ing_id, amount=amt, unit=unit))
     db.flush()
