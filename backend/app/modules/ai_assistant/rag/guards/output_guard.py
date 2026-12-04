@@ -8,7 +8,7 @@ from ...domain import EvidenceItem, InteractionContext
 from ...enums import AnswerStatus, WarningLevel
 from ...schemas.llm_output import LLMGeneratedAnswer
 from .messages import CLINICIAN_FALLBACK_MESSAGE, EMERGENCY_MESSAGE, INSUFFICIENT_EVIDENCE_MESSAGE
-from .text_utils import fold
+from .text_utils import fold, lower_nfc
 
 _MARKER_GROUP = re.compile(r"\[(\s*\d{1,3}\s*(?:[,;]\s*\d{1,3}\s*)*)\]")
 
@@ -16,31 +16,76 @@ _MARKER_GROUP = re.compile(r"\[(\s*\d{1,3}\s*(?:[,;]\s*\d{1,3}\s*)*)\]")
 _SAFE_CLAIMS = re.compile("|".join(f"(?:{p})" for p in [
     r"hoan toan an toan", r"an toan tuyet doi", r"tuyet doi an toan",
     r"an toan khi (uong|dung|su dung|ket hop) (chung|cung|ket hop)",
-    r"(uong|dung|su dung) (chung|cung nhau|cung luc) (duoc|thoai mai|khong sao|an toan)",
+    r"(uong|dung|su dung) (chung|cung nhau|cung luc) (thoai mai|khong sao|an toan)",
     r"khong sao ca", r"khong (co|ghi nhan duoc) bat ky tuong tac",
     r"khong (co|hay co|he co|gay) tuong tac", r"hoan toan khong tuong tac", r"khong tuong tac gi",
     r"co the ket hop (an toan|thoai mai)", r"ket hop (an toan|thoai mai)",
 ]))
+# Cụm "uống/dùng chung được" chỉ cấm khi ngữ cảnh nói về thuốc/tương tác thuốc (tránh false positive như vitamin C + sắt)
+_CONDITIONAL_SAFE_DRUG_PHRASE = re.compile(r"(uong|dung|su dung) (chung|cung nhau|cung luc) duoc")
+_DRUG_CONTEXT_HINT = re.compile(r"\b(thuoc|hoat chat|tuong tac)\b")
 
 # Chỉ định điều trị / chẩn đoán chắc chắn bị cấm
+# Lưu ý: trên văn bản bỏ dấu, "dùng thuốc" trùng với "dừng thuốc" → chỉ bắt "dung han" khi không dấu và bắt "dừng" qua _STOP_MED_ACCENTED.
 _DIRECTIVES = re.compile("|".join(f"(?:{p})" for p in [
-    r"(nen|hay|can|phai|duoc phep|co the) (tu y |tu minh )?(ngung|dung|bo|cat) (han )?(uong )?thuoc",
+    r"(nen|hay|can|phai|duoc phep|co the) (tu y |tu minh )?(ngung|dung han|bo|cat) (han )?(uong )?thuoc",
     r"(nen|hay|can|phai|co the) (tang|giam|doi|gap doi) (them )?lieu",
     r"chan doan (cua ban )?(la|chinh la)",
     r"chac chan (ban )?(bi|mac)",
     r"ket luan (la )?ban (bi|mac)",
     r"ban (bi|mac) [\w ]{3,40} roi",
 ]))
+_STOP_MED_ACCENTED = re.compile(
+    r"(?:nên|hãy|cần|phải|được phép|có thể) (?:tự ý |tự mình )?dừng (?:hẳn )?(?:uống )?thuốc"
+)
+# Liều lượng thuốc cụ thể bị cấm khi sinh câu trả lời không có tài liệu đối chiếu (parametric fallback)
+_UNGROUNDED_DOSAGE_RX = re.compile(
+    r"(?:uong|dung|su dung|tiem|nho|boi)\s+(?:khoang\s+|tu\s+)?\d+(?:[.,/-]\d+)?\s*(?:mg|g|mcg|ug|ml|l|iu|ui|vien|goi|ong|giot)\b"
+    r"|\blieu\s+(?:khoang\s+|tu\s+)?\d+(?:[.,/-]\d+)?\s*(?:mg|g|mcg|ug|ml|iu|ui|vien|goi|ong)\b"
+)
 _NEGATION = re.compile(r"(khong|dung|tranh|cam|chua nen|tuyet doi khong|chi nen khi|chi khi)\s*\w*\s*\w*\s*$")
+_CLINICIAN_SUBJECT = re.compile(r"(?:bac si|duoc si|chuyen gia|nhan vien y te)\s+(?:(?!ban\b)\w+\s+){0,4}$")
 
 
-def _has_unnegated_directive(folded: str) -> bool:
-    for m in _DIRECTIVES.finditer(folded):
-        window = folded[max(0, m.start() - 28): m.start()]
+def _has_unnegated_match(
+    pattern: re.Pattern[str],
+    text: str,
+    *,
+    allow_clinician: bool = False,
+    fold_window: bool = False,
+) -> bool:
+    for m in pattern.finditer(text):
+        neg_window = text[max(0, m.start() - 28): m.start()]
+        if fold_window:
+            neg_window = fold(neg_window)
         # "không nên tự ý ngưng thuốc" -> được phép (có phủ định đứng trước)
-        if _NEGATION.search(window):
+        if _NEGATION.search(neg_window):
             continue
+        if allow_clinician:
+            clin_window = text[max(0, m.start() - 45): m.start()]
+            if fold_window:
+                clin_window = fold(clin_window)
+            # Cho phép lời khuyên quy cho bác sĩ/dược sĩ ("bác sĩ có thể cần giảm liều...")
+            if _CLINICIAN_SUBJECT.search(clin_window):
+                continue
         return True
+    return False
+
+
+def _has_unnegated_directive(folded: str, accented: str | None = None) -> bool:
+    if _has_unnegated_match(_DIRECTIVES, folded, allow_clinician=True):
+        return True
+    if accented and _has_unnegated_match(_STOP_MED_ACCENTED, accented, allow_clinician=True, fold_window=True):
+        return True
+    return False
+
+
+def _has_forbidden_safe_claim(folded: str, interaction: InteractionContext | None, *, force_drug_context: bool = False) -> bool:
+    if _SAFE_CLAIMS.search(folded):
+        return True
+    if _has_unnegated_match(_CONDITIONAL_SAFE_DRUG_PHRASE, folded):
+        if force_drug_context or (interaction is not None and interaction.asked) or _DRUG_CONTEXT_HINT.search(folded):
+            return True
     return False
 
 
@@ -100,6 +145,7 @@ class OutputGuard:
         interaction: InteractionContext | None = None,
         *,
         diagnosis_hint: bool = False,
+        allow_ungrounded_fallback: bool = False,
     ) -> GuardedAnswer:
         violations: list[str] = []
         by_id = {e.citation_id: e for e in evidence}
@@ -110,12 +156,13 @@ class OutputGuard:
 
         # --- Chốt chặn nội dung cấm (ưu tiên trước citation) ---
         folded = fold(content)
-        if _SAFE_CLAIMS.search(folded):
+        accented = lower_nfc(content)
+        if _has_forbidden_safe_claim(folded, interaction):
             violations.append("SAFE_CLAIM_BLOCKED")
             asked_interaction = interaction is not None and interaction.asked
             text = interaction_fallback_text(interaction if asked_interaction else None)
             return GuardedAnswer(text, AnswerStatus.NEEDS_CLINICIAN, WarningLevel.WARNING, [], [], violations)
-        if _has_unnegated_directive(folded):
+        if _has_unnegated_directive(folded, accented):
             violations.append("CLINICAL_DIRECTIVE_BLOCKED")
             return GuardedAnswer(CLINICIAN_FALLBACK_MESSAGE, AnswerStatus.NEEDS_CLINICIAN, WarningLevel.WARNING, [], [], violations)
 
@@ -138,6 +185,25 @@ class OutputGuard:
         used_ids = sorted({i for i in extract_marker_ids(content) if i in valid} | set(declared))
 
         needs_citation = status in (AnswerStatus.ANSWERED, AnswerStatus.PARTIAL, AnswerStatus.CONFLICTING_EVIDENCE) and bool(evidence)
+        if allow_ungrounded_fallback and not evidence:
+            content = _strip_invalid_markers(content, set())
+            if _has_unnegated_match(_UNGROUNDED_DOSAGE_RX, folded):
+                violations.append("UNGROUNDED_DOSAGE_BLOCKED")
+                return GuardedAnswer(
+                    CLINICIAN_FALLBACK_MESSAGE,
+                    AnswerStatus.NEEDS_CLINICIAN,
+                    WarningLevel.WARNING,
+                    [],
+                    [],
+                    violations,
+                )
+            forced_status = AnswerStatus.NEEDS_CLINICIAN if diagnosis_hint else AnswerStatus.PARTIAL
+            if status is AnswerStatus.ANSWERED and diagnosis_hint:
+                violations.append("DIAGNOSIS_FORCED_NEEDS_CLINICIAN")
+            forced_level = max(level, WarningLevel.WARNING, key=_rank)
+            followups = [f.strip() for f in answer.suggested_followups if f and f.strip()][:3]
+            return GuardedAnswer(content, forced_status, forced_level, [], followups, violations)
+
         if needs_citation and not used_ids:
             violations.append("NO_VALID_CITATION")
             return GuardedAnswer(INSUFFICIENT_EVIDENCE_MESSAGE, AnswerStatus.INSUFFICIENT_EVIDENCE, WarningLevel.INFO, [], [], violations)
@@ -206,9 +272,10 @@ def validate_explanation(
     by_id = {e.citation_id: e for e in evidence}
     for field_name, text in (("explanation", explanation), ("clinical_management", clinical_management or "")):
         folded = fold(text)
-        if _SAFE_CLAIMS.search(folded):
+        accented = lower_nfc(text)
+        if _has_forbidden_safe_claim(folded, None, force_drug_context=True):
             violations.append(f"SAFE_CLAIM_BLOCKED:{field_name}")
-        if _has_unnegated_directive(folded):
+        if _has_unnegated_directive(folded, accented):
             violations.append(f"CLINICAL_DIRECTIVE_BLOCKED:{field_name}")
     if violations:
         return GuardedExplanation("", None, [], violations, use_template=True)

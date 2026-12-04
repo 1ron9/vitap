@@ -12,7 +12,7 @@ class AiAssistantSettings(BaseSettings):
 
     # --- Hạ tầng ---
     database_url: str | None = None  # chỉ dùng cho CLI nạp dữ liệu, dạng postgresql+asyncpg://...
-    ollama_base_url: str = "https://vowel-clerk-elope.ngrok-free.dev"
+    ollama_base_url: str = "http://127.0.0.1:11434"  # Ollama cục bộ chỉ phục vụ nomic-embed-text-v2-moe
 
     # --- Embedding (§4.2) ---
     embedding_model: str = "nomic-embed-text-v2-moe"
@@ -39,11 +39,21 @@ class AiAssistantSettings(BaseSettings):
     gemini_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
     )
+    gemini_api_key_fallback: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GEMINI_API_KEY_FALL_BACK", "GEMINI_API_KEY_FALLBACK")
+    )
     primary_llm_model: str = "gemini-3.1-flash-lite"
     primary_llm_timeout_s: float = 15.0
-    fallback_llm_model: str = "medgemma"
-    fallback_llm_timeout_s: float = 25.0
-    kaggle_medgemma_ngrok_url: str | None = None
+    fallback_llm_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("FALLBACK_LLM_BASE_URL", "GROQ_BASE_URL", "OPENAI_FALLBACK_BASE_URL"),
+    )
+    fallback_llm_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("FALLBACK_LLM_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY"),
+    )
+    fallback_llm_model: str = "llama-3.3-70b-versatile"
+    fallback_llm_timeout_s: float = 20.0
     llm_temperature: float = 0.1
 
     # --- API / an toàn ---
@@ -54,6 +64,7 @@ class AiAssistantSettings(BaseSettings):
     max_drug_candidates: int = 12
     stale_vitals_days: int = 30
     emergency_hotline: str = "115"
+    allow_parametric_fallback: bool = True
 
 
 @lru_cache

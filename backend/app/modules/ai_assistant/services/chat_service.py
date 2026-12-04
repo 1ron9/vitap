@@ -14,8 +14,15 @@ from ..errors import AppError, dependency_unavailable, not_found
 from ..integration import Principal
 from ..models import ChatMessage, utcnow
 from ..rag.generation.lcel_chain import GenerationUnavailable
-from ..rag.guards.input_guard import Hint
-from ..rag.guards.messages import AI_BUSY_MESSAGE, INSUFFICIENT_EVIDENCE_MESSAGE, PERSONAL_UNAVAILABLE_NOTE
+from ..rag.guards.input_guard import GuardDecision, Hint
+from ..rag.guards.messages import (
+    AI_BUSY_MESSAGE,
+    DEFAULT_SUGGESTED_FOLLOWUPS,
+    INSUFFICIENT_EVIDENCE_MESSAGE,
+    PARAMETRIC_FALLBACK_NOTE,
+    PERSONAL_UNAVAILABLE_NOTE,
+)
+from ..rag.guards.output_guard import GuardedAnswer
 from ..repositories.chat_repo import ChatRepository, MessageView
 from ..schemas.chat_dto import (
     AnswerOut,
@@ -29,6 +36,7 @@ from ..schemas.chat_dto import (
     SessionOut,
     UserMessageOut,
 )
+from .personal_context import has_interaction_intent
 
 logger = logging.getLogger(__name__)
 _HEADER_SPLIT = "\nNội dung: "
@@ -163,12 +171,96 @@ class ChatService:
             assistant_message=view_to_dto(views[0]),  # type: ignore[arg-type]
         )
 
+    @staticmethod
+    def _build_hints(decision: GuardDecision, mode: ContextMode, personal: PersonalContext) -> list[str]:
+        hints = []
+        if decision.hint is Hint.DIAGNOSIS_REQUEST:
+            hints.append("Người dùng đang hỏi bị bệnh gì: KHÔNG kết luận bệnh, đặt answer_status = NEEDS_CLINICIAN, hướng dẫn đi khám.")
+        if mode is ContextMode.GENERAL:
+            hints.append("Chế độ ẩn danh: không có hồ sơ cá nhân, không suy đoán về người dùng.")
+        if personal.unavailable:
+            hints.append("Hồ sơ cá nhân hiện không truy cập được: không suy đoán dị ứng hay thuốc đang dùng.")
+        return hints
+
+    @staticmethod
+    def _finalize_outcome(
+        guarded: GuardedAnswer,
+        personal: PersonalContext,
+        model_used: str | None,
+        *,
+        fallback_note: str | None = None,
+        default_followups: list[str] | None = None,
+    ) -> AnswerOutcome:
+        text = guarded.content
+        answered = guarded.answer_status in (
+            AnswerStatus.ANSWERED,
+            AnswerStatus.PARTIAL,
+            AnswerStatus.CONFLICTING_EVIDENCE,
+            AnswerStatus.NEEDS_CLINICIAN,
+        )
+        if fallback_note and answered:
+            text = f"{text}\n\n{fallback_note}"
+        if personal.unavailable and answered:
+            text = f"{text}\n\n{PERSONAL_UNAVAILABLE_NOTE}"
+        used = personal.sections_used if answered else []
+        if guarded.violations:
+            logger.info("Output guard violations: %s", guarded.violations)
+        followups = guarded.followups or (default_followups or [])
+        return AnswerOutcome(
+            text, guarded.answer_status, guarded.warning_level, guarded.citations, used, followups, model_used, guarded.violations
+        )
+
+    async def _parametric_fallback(
+        self,
+        decision: GuardDecision,
+        personal: PersonalContext,
+        content: str,
+        history: list[ChatMessage],
+        hints: list[str],
+    ) -> AnswerOutcome:
+        variables = {
+            "history": _history_text(history),
+            "personal_context": personal.prompt_text or "(Không có)",
+            "hints": "\n".join(hints) or "(Không có)",
+            "question": content,
+        }
+        try:
+            result = await self.c.engine.generate_parametric_fallback(variables)
+        except GenerationUnavailable:
+            return AnswerOutcome(
+                INSUFFICIENT_EVIDENCE_MESSAGE,
+                AnswerStatus.INSUFFICIENT_EVIDENCE,
+                WarningLevel.INFO,
+                suggested_followups=list(DEFAULT_SUGGESTED_FOLLOWUPS),
+            )
+        guarded = self.c.output_guard.validate(
+            result.parsed, [], None, diagnosis_hint=decision.hint is Hint.DIAGNOSIS_REQUEST, allow_ungrounded_fallback=True
+        )
+        if guarded.answer_status is AnswerStatus.INSUFFICIENT_EVIDENCE:
+            return AnswerOutcome(
+                INSUFFICIENT_EVIDENCE_MESSAGE,
+                AnswerStatus.INSUFFICIENT_EVIDENCE,
+                WarningLevel.INFO,
+                model_used=result.model_used,
+                suggested_followups=guarded.followups or list(DEFAULT_SUGGESTED_FOLLOWUPS),
+            )
+        return self._finalize_outcome(
+            guarded,
+            personal,
+            result.model_used,
+            fallback_note=PARAMETRIC_FALLBACK_NOTE,
+            default_followups=list(DEFAULT_SUGGESTED_FOLLOWUPS),
+        )
+
     async def _answer(self, principal: Principal, mode: ContextMode, content: str, history: list[ChatMessage]) -> AnswerOutcome:
         c = self.c
         # ---- LỚP 1
         decision = c.input_guard.evaluate(content)
         if decision.short_circuit:
-            return AnswerOutcome(decision.message, decision.answer_status, decision.warning_level)  # type: ignore[arg-type]
+            followups = list(DEFAULT_SUGGESTED_FOLLOWUPS) if decision.reason_code in ("GREETING", "NON_MEDICAL") else []
+            return AnswerOutcome(
+                decision.message, decision.answer_status, decision.warning_level, suggested_followups=followups  # type: ignore[arg-type]
+            )
 
         # ---- Ngữ cảnh cá nhân (M1) + Rule Engine (M2) + Truy xuất tri thức
         personal = await c.personal_context.build(principal, mode, content)
@@ -183,20 +275,27 @@ class ChatService:
         interaction_items = interaction.evidence if interaction else []
         docs = chunk_evidence(retrieval.chunks, start=len(interaction_items) + 1, query=rquery)
         evidence = interaction_items + docs
+        hints = self._build_hints(decision, mode, personal)
 
-        # ---- Cổng đủ bằng chứng: không có tài liệu và không có kết quả Rule Engine → KHÔNG gọi LLM
+        # ---- Cổng đủ bằng chứng: không có tài liệu và không có kết quả Rule Engine
         engine_has_result = bool(interaction and interaction.report is not None and not interaction.unavailable)
         if not docs and not engine_has_result:
-            return AnswerOutcome(INSUFFICIENT_EVIDENCE_MESSAGE, AnswerStatus.INSUFFICIENT_EVIDENCE, WarningLevel.INFO)
+            can_fallback = (
+                c.settings.allow_parametric_fallback
+                and not (interaction and interaction.asked)
+                and not has_interaction_intent(content)
+                and hasattr(c.engine, "generate_parametric_fallback")
+            )
+            if can_fallback:
+                return await self._parametric_fallback(decision, personal, content, history, hints)
+            return AnswerOutcome(
+                INSUFFICIENT_EVIDENCE_MESSAGE,
+                AnswerStatus.INSUFFICIENT_EVIDENCE,
+                WarningLevel.INFO,
+                suggested_followups=list(DEFAULT_SUGGESTED_FOLLOWUPS),
+            )
 
-        # ---- LỚP 2: LLM (Gemini → MedGemma)
-        hints = []
-        if decision.hint is Hint.DIAGNOSIS_REQUEST:
-            hints.append("Người dùng đang hỏi bị bệnh gì: KHÔNG kết luận bệnh, đặt answer_status = NEEDS_CLINICIAN, hướng dẫn đi khám.")
-        if mode is ContextMode.GENERAL:
-            hints.append("Chế độ ẩn danh: không có hồ sơ cá nhân, không suy đoán về người dùng.")
-        if personal.unavailable:
-            hints.append("Hồ sơ cá nhân hiện không truy cập được: không suy đoán dị ứng hay thuốc đang dùng.")
+        # ---- LỚP 2: LLM (Gemini 3.1 Flash-Lite → OpenAI-compatible fallback)
         variables = {
             "history": _history_text(history),
             "personal_context": personal.prompt_text or "(Không có)",
@@ -214,13 +313,4 @@ class ChatService:
         guarded = c.output_guard.validate(
             result.parsed, evidence, interaction, diagnosis_hint=decision.hint is Hint.DIAGNOSIS_REQUEST
         )
-        text = guarded.content
-        answered = guarded.answer_status in (AnswerStatus.ANSWERED, AnswerStatus.PARTIAL, AnswerStatus.CONFLICTING_EVIDENCE, AnswerStatus.NEEDS_CLINICIAN)
-        if personal.unavailable and answered:
-            text = f"{text}\n\n{PERSONAL_UNAVAILABLE_NOTE}"
-        used = personal.sections_used if answered else []
-        if guarded.violations:
-            logger.info("Output guard violations: %s", guarded.violations)
-        return AnswerOutcome(
-            text, guarded.answer_status, guarded.warning_level, guarded.citations, used, guarded.followups, result.model_used, guarded.violations
-        )
+        return self._finalize_outcome(guarded, personal, result.model_used)
