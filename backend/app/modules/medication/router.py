@@ -2,9 +2,12 @@
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.modules.medication.interaction_schemas import InteractionCheck, InteractionReport
+from app.modules.medication.interactions import check_interactions
 from app.modules.medication.schemas import OcrJobResponse, OcrReviewRequest, OcrReviewResponse, PrescriptionUploadResponse
 from app.modules.medication.service import MAX_UPLOAD_BYTES, MedicationOcrService
 from app.shared.principal import Principal, get_principal
@@ -12,6 +15,18 @@ from app.shared.principal import Principal, get_principal
 router = APIRouter(tags=["F2/M2 - Số hóa Đơn thuốc & Dược phẩm"])
 ocr_service = MedicationOcrService()
 _READ_CHUNK_BYTES = 64 * 1024
+
+
+@router.post("/interactions/check", response_model=InteractionReport)
+def check_medication_interactions(
+    request: InteractionCheck,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+):
+    try:
+        return check_interactions(db, request, principal)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Dữ liệu tương tác tạm thời không khả dụng") from None
 
 
 @router.post(
