@@ -3,7 +3,7 @@
 - **Nhánh phát triển:** `feat/m3` (đã đồng bộ mới nhất từ `origin/dev`)
 - **Ngày bàn giao:** 2026-12-04 (Sprint 5)
 - **Người phụ trách M3:** Minh Trí & Tuấn Phong
-- **Phạm vi PR vào `dev`:** Toàn bộ module độc lập `backend/app/modules/ai_assistant/`, unit tests `backend/tests/unit/`, sandbox/benchmark `backend/sandbox/vt4_ai_lab/` và tài liệu `docs/m3/`. Không sửa `backend/app/main.py`, `frontend/` hay `backend/migrations/` để tránh xung đột với nhánh tích hợp hệ thống.
+- **Phạm vi PR vào `dev`:** Toàn bộ module độc lập `backend/app/modules/ai_assistant/`, unit tests `backend/tests/unit/`, sandbox/benchmark `backend/sandbox/vt4_ai_lab/`, tài liệu `docs/m3/`, cùng migration đồng bộ cột `message_citations.citation_index` (`backend/migrations/versions/20261124_m3_citations.py`) và test dependencies (`backend/requirements-dev.txt`). Không sửa `backend/app/main.py` hay `frontend/`.
 
 ---
 
@@ -116,9 +116,8 @@ vitap/
 1. **Mount router vào `vitap/backend/app/main.py`:**
    - Gọi `build_container(health_context_provider=..., interaction_checker=..., drug_resolver=..., drug_directory=...)` với các adapter thật của M1 & M2 tuân thủ 4 Protocol trong [integration.py](../../backend/app/modules/ai_assistant/integration.py).
    - Truyền `container` cùng dependency `get_principal` (M0) và `get_db_session` vào `create_ai_assistant_router(...)`.
-2. **Bổ sung Alembic Migration cho `message_citations.citation_index`:**
-   - Các file migration hiện có trên `origin/dev` (đến `20261122_m1_symptoms.py`) chưa định nghĩa cột `citation_index` trên bảng `message_citations`.
-   - Trong [models.py](../../backend/app/modules/ai_assistant/models.py) đã khai báo `citation_index INTEGER NOT NULL`, `UniqueConstraint("message_id", "citation_index")` và `CheckConstraint("citation_index > 0")`. Nhánh tích hợp cần bổ sung migration tương ứng (tham khảo commit lịch sử `0273e8c` với `20261124_m3_citations.py`).
+2. **Alembic Migration cho `message_citations.citation_index` (đã kèm trong PR):**
+   - File `backend/migrations/versions/20261124_m3_citations.py` (`down_revision = "20261122_m1_symptoms"`) đã bổ sung cột `citation_index INTEGER NOT NULL`, backfill dữ liệu cũ, `UniqueConstraint("message_id", "citation_index")` và `CheckConstraint("citation_index > 0")` khớp hoàn toàn với [models.py](../../backend/app/modules/ai_assistant/models.py) và `tests/integration/test_postgres.py`.
 3. **Biến môi trường (`vitap/backend/.env`):**
    - **Bắt buộc khi chạy live LLM:** `GEMINI_API_KEY` (hoặc `GEMINI_API_KEY_FALL_BACK`).
    - **Khuyên dùng (Fallback API phòng Google down/429):** `GROQ_API_KEY` (hoặc cặp `FALLBACK_LLM_API_KEY` + `FALLBACK_LLM_BASE_URL` + `FALLBACK_LLM_MODEL` cho OpenRouter/DeepSeek).
