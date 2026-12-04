@@ -250,3 +250,17 @@ def test_negated_drug_co_administration_is_not_blocked_as_safe_claim() -> None:
     assert "SAFE_CLAIM_BLOCKED" not in guarded.violations
     assert guarded.answer_status is AnswerStatus.ANSWERED
     assert guarded.warning_level is WarningLevel.CRITICAL
+
+
+@pytest.mark.parametrize(
+    "disclaimer_text",
+    [
+        "Cơ sở dữ liệu chưa ghi nhận tương tác; điều này chưa có nghĩa là hoàn toàn an toàn khi dùng chung [1].",
+        "Không thể khẳng định hai thuốc an toàn khi dùng chung, bạn nên hỏi thêm bác sĩ [1].",
+    ],
+)
+def test_negated_safety_disclaimer_phrases_are_not_blocked(disclaimer_text: str) -> None:
+    interaction = _ctx("NO_KNOWN_INTERACTION_IN_DATABASE", asked=True)
+    guarded = guard.validate(_ans(disclaimer_text, cited=[1]), [_ev(1)], interaction=interaction)
+    assert "SAFE_CLAIM_BLOCKED" not in guarded.violations
+    assert guarded.answer_status is AnswerStatus.ANSWERED

@@ -135,6 +135,7 @@ class ChatRepository:
                     citation_type=ev.citation_type.value,
                     source_title=(ev.source_title or "")[:255] or None,
                     excerpt=ev.excerpt,
+                    source_url=ev.source_url,
                 )
             )
         await self.db.flush()
@@ -178,7 +179,7 @@ class ChatRepository:
             rows = await self.db.execute(
                 text(
                     "SELECT mc.message_id, mc.citation_index, mc.citation_type, mc.document_id, mc.chunk_id, mc.drug_id, "
-                    "mc.source_title, mc.excerpt, kd.source_url "
+                    "mc.source_title, mc.excerpt, COALESCE(mc.source_url, kd.source_url) AS source_url "
                     "FROM message_citations mc LEFT JOIN knowledge_documents kd ON kd.id = mc.document_id "
                     "WHERE mc.message_id = ANY(:ids) ORDER BY mc.message_id, mc.citation_index"
                 ),

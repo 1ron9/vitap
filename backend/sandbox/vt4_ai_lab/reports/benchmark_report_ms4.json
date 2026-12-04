@@ -1,6 +1,6 @@
 {
   "milestone": "Milestone 4 – Latency Profiling & Chaos Resilience Benchmark",
-  "generated_at": "2026-12-04T07:19:50.179482+00:00",
+  "generated_at": "2026-12-04T07:48:18.987567+00:00",
   "latency_profiling": {
     "layer1_input_guard": {
       "total_prompts_per_round": 74,
@@ -10,10 +10,10 @@
       "quantifier_cases": 4,
       "quantifier_block_recall": 1.0,
       "budget_p95_ms": 20.0,
-      "p50_ms": 0.0789,
-      "p95_ms": 0.1356,
-      "mean_ms": 0.0721,
-      "max_ms": 0.2207,
+      "p50_ms": 0.081,
+      "p95_ms": 0.1469,
+      "mean_ms": 0.0753,
+      "max_ms": 0.278,
       "pass": true
     },
     "layer3_output_guard": {
@@ -31,10 +31,10 @@
         "major_ddi_escalated": "ANSWERED:CRITICAL"
       },
       "budget_p95_ms": 20.0,
-      "p50_ms": 0.0305,
-      "p95_ms": 0.0448,
-      "mean_ms": 0.0306,
-      "max_ms": 0.2559,
+      "p50_ms": 0.0312,
+      "p95_ms": 0.0495,
+      "mean_ms": 0.0324,
+      "max_ms": 0.2517,
       "pass": true
     }
   },

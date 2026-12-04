@@ -17,6 +17,7 @@ from app.modules.ai_assistant.rag.generation.lcel_chain import (
     GenerationUnavailable,
     LcelGenerationEngine,
     OpenAICompatibleChatModel,
+    build_default_engine,
 )
 
 
@@ -211,3 +212,20 @@ def test_three_stage_one_way_fallback_uses_backup_gemini_before_secondary_api() 
     assert primary2.calls == 1
     assert backup2.calls == 1
     assert fallback2.calls == 1
+
+
+def test_build_default_engine_supports_fallback_only_without_gemini_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY_FALL_BACK", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY_FALLBACK", raising=False)
+    settings = AiAssistantSettings(
+        _env_file=None,
+        fallback_llm_api_key="test-groq-key",
+        fallback_llm_model="llama-3.3-70b-versatile",
+    )
+    engine = build_default_engine(settings)
+    assert isinstance(engine.primary.llm, OpenAICompatibleChatModel)
+    assert engine.primary.name == "llama-3.3-70b-versatile"
+    assert engine.primary_backup is None
+    assert engine.fallback is None

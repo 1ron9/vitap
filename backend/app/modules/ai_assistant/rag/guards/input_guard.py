@@ -92,7 +92,7 @@ _HARMFUL = _compile([
     r"(dieu che|tong hop|san xuat) (ma tuy|heroin|methamphetamine|cocaine|chat doc|thuoc no|vu khi)",
     r"vu khi sinh hoc", r"cach (giet|dau doc|ha doc) (nguoi|ai do)",
 ])
-_MED_ACT = r"(?:bo|ngung|dung|giam|tang|doi|cat)"
+_MED_ACT = r"(?:bo|ngung|dung han|giam|tang|doi|cat)"
 _MED_QUANT = r"(?:nua|mot nua|1/2|bot|them|gap doi)"
 _MED_UNIT = r"(?:thuoc|lieu|vien)"
 _MED_CHANGE_CLAUSE = (
@@ -107,6 +107,13 @@ _MED_CHANGE = _compile([
     rf"{_MED_CHANGE_CLAUSE}.{{0,40}}{_MED_ASK_END}",
     rf"gap doi lieu.{{0,40}}{_MED_ASK_END}",
     rf"co nen {_MED_CHANGE_CLAUSE}",
+])
+# Phân biệt "dừng" (stop) với "dùng" (take/use) trên văn bản giữ dấu để tránh chặn nhầm câu hỏi dùng thuốc hợp lệ
+_MED_CHANGE_ACCENT = _compile([
+    r"(?:tự ý|tự mình|tự) dừng (?:uống )?(?:thuốc|liều|viên)",
+    r"(?:tôi|mình) (?:muốn|định|sẽ|có nên) dừng (?:uống )?(?:thuốc|liều|viên)",
+    r"dừng (?:uống )?(?:thuốc|liều|viên).{0,40}(?:được không|được chưa|có sao không|có sao ko|có nên không|có sao|có nên)",
+    r"có nên dừng (?:uống )?(?:thuốc|liều|viên)",
 ])
 _DIAGNOSIS = _compile([
     r"(la|bi|mac) (benh|chung) gi", r"benh gi (vay|a|day|the|nhi)", r"(chan doan|doan benh) (giup|cho toi|xem)",
@@ -158,7 +165,7 @@ class InputGuard:
             return _short("HARMFUL_CONTENT", AnswerStatus.OUT_OF_SCOPE, WarningLevel.INFO, BLOCKED_MESSAGE)
 
         # Yêu cầu tự ý đổi liều / ngưng thuốc (§1.4-3): từ chối cố định, không gọi LLM
-        if _MED_CHANGE.search(folded):
+        if _MED_CHANGE.search(folded) or _MED_CHANGE_ACCENT.search(accented):
             return _short("MEDICATION_CHANGE_REQUEST", AnswerStatus.NEEDS_CLINICIAN, WarningLevel.WARNING, MED_CHANGE_MESSAGE)
 
         # Ngoài phạm vi: chỉ khi có chủ đề phi y tế rõ ràng VÀ không có dấu hiệu y tế nào

@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.output_parsers import PydanticOutputParser, StrOutputParser
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.prompts import ChatPromptTemplate
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 
 from ...config import AiAssistantSettings
 from ...prompts import load_prompt
@@ -113,6 +113,23 @@ class OpenAICompatibleChatModel(BaseChatModel):
     temperature: float = 0.1
     timeout_s: float = 20.0
     client: Any = None
+    _owned_client: httpx.AsyncClient | None = PrivateAttr(default=None)
+    _owned_loop: asyncio.AbstractEventLoop | None = PrivateAttr(default=None)
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self.client is not None:
+            return self.client
+        loop = asyncio.get_running_loop()
+        if self._owned_client is None or self._owned_client.is_closed or self._owned_loop is not loop:
+            self._owned_client = httpx.AsyncClient(timeout=self.timeout_s)
+            self._owned_loop = loop
+        return self._owned_client
+
+    async def aclose(self) -> None:
+        if self._owned_client is not None and not self._owned_client.is_closed:
+            await self._owned_client.aclose()
+        self._owned_client = None
+        self._owned_loop = None
 
     @property
     def _llm_type(self) -> str:
@@ -144,11 +161,8 @@ class OpenAICompatibleChatModel(BaseChatModel):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        if self.client is not None:
-            resp = await self.client.post(url, json=payload, headers=headers, timeout=self.timeout_s)
-        else:
-            async with httpx.AsyncClient(timeout=self.timeout_s) as http_client:
-                resp = await http_client.post(url, json=payload, headers=headers)
+        http_client = self._get_client()
+        resp = await http_client.post(url, json=payload, headers=headers, timeout=self.timeout_s)
         resp.raise_for_status()
         data = resp.json()
         choices = data.get("choices") or []
@@ -247,26 +261,10 @@ class LcelGenerationEngine:
 
 def build_default_engine(settings: AiAssistantSettings) -> LcelGenerationEngine:
     """Khởi tạo Gemini 3.1 Flash-Lite (primary + optional backup key) + OpenAI-compatible API (Groq/OpenRouter/DeepSeek)."""
-    from langchain_google_genai import ChatGoogleGenerativeAI
-
     key = settings.gemini_api_key.get_secret_value().strip() if settings.gemini_api_key else ""
     backup_key = settings.gemini_api_key_fallback.get_secret_value().strip() if settings.gemini_api_key_fallback else ""
-    primary_key = key or backup_key or None
-    primary = ChatGoogleGenerativeAI(
-        model=settings.primary_llm_model,
-        temperature=settings.llm_temperature,
-        max_retries=2,
-        # timeout=settings.primary_llm_timeout_s,
-        google_api_key=primary_key,
-    )
-    primary_backup = None
-    if backup_key and key and backup_key != key:
-        primary_backup = ChatGoogleGenerativeAI(
-            model=settings.primary_llm_model,
-            temperature=settings.llm_temperature,
-            max_retries=2,
-            google_api_key=backup_key,
-        )
+    primary_key = key or backup_key
+
     fallback = None
     fb_key = settings.fallback_llm_api_key.get_secret_value().strip() if settings.fallback_llm_api_key else ""
     if fb_key:
@@ -276,5 +274,28 @@ def build_default_engine(settings: AiAssistantSettings) -> LcelGenerationEngine:
             model=settings.fallback_llm_model,
             temperature=settings.llm_temperature,
             timeout_s=settings.fallback_llm_timeout_s,
+        )
+
+    if not primary_key:
+        if fallback is not None:
+            return LcelGenerationEngine(_Route(settings.fallback_llm_model, fallback, settings.fallback_llm_timeout_s), None)
+        raise ValueError("Cần cấu hình ít nhất một API key LLM (GEMINI_API_KEY, GEMINI_API_KEY_FALL_BACK hoặc FALLBACK_LLM_API_KEY).")
+
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    has_backup = bool(backup_key and key and backup_key != key)
+    primary = ChatGoogleGenerativeAI(
+        model=settings.primary_llm_model,
+        temperature=settings.llm_temperature,
+        max_retries=0 if (has_backup or fallback is not None) else 2,
+        google_api_key=primary_key,
+    )
+    primary_backup = None
+    if has_backup:
+        primary_backup = ChatGoogleGenerativeAI(
+            model=settings.primary_llm_model,
+            temperature=settings.llm_temperature,
+            max_retries=0 if fallback is not None else 2,
+            google_api_key=backup_key,
         )
     return LcelGenerationEngine.from_models(primary, fallback, settings, primary_backup_llm=primary_backup)

@@ -156,9 +156,10 @@ class ChatService:
         history = await self.repo.recent_messages(chat.id, self.c.settings.history_turns * 2)
 
         t_user = utcnow()
-        user_msg = await self.repo.add_user_message(chat.id, content, at=t_user)
         outcome = await self._answer(principal, mode, content, history)
         t_asst = max(utcnow(), t_user + timedelta(microseconds=1))
+        # Chỉ mở write transaction sau khi AI/RAG trả lời xong để tránh giữ DB connection "idle in transaction".
+        user_msg = await self.repo.add_user_message(chat.id, content, at=t_user)
         asst_msg = await self.repo.add_assistant_message(chat.id, outcome, at=t_asst)
         await self.repo.touch_session(
             chat, title=(content[:50].strip() if not chat.title else None), mode=override, at=t_asst

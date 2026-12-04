@@ -7,6 +7,7 @@ Contract với notebook của Phong:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Callable, Sequence
@@ -43,6 +44,8 @@ class BgeRerankerClient:
         self._url = base_url.rstrip("/") + "/rerank"
         self._timeout = timeout_s
         self._client = client
+        self._owned_client: httpx.AsyncClient | None = None
+        self._owned_loop: asyncio.AbstractEventLoop | None = None
         self._headers = {"ngrok-skip-browser-warning": "true"}  # bỏ trang cảnh báo của ngrok free tier
         self._failure_threshold = failure_threshold
         self._recovery_timeout_s = recovery_timeout_s
@@ -72,6 +75,21 @@ class BgeRerankerClient:
                 self._consecutive_failures,
             )
 
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is not None:
+            return self._client
+        loop = asyncio.get_running_loop()
+        if self._owned_client is None or self._owned_client.is_closed or self._owned_loop is not loop:
+            self._owned_client = httpx.AsyncClient(timeout=self._timeout)
+            self._owned_loop = loop
+        return self._owned_client
+
+    async def aclose(self) -> None:
+        if self._owned_client is not None and not self._owned_client.is_closed:
+            await self._owned_client.aclose()
+        self._owned_client = None
+        self._owned_loop = None
+
     async def score(self, query: str, documents: Sequence[str]) -> list[float]:
         if not documents:
             return []
@@ -79,11 +97,8 @@ class BgeRerankerClient:
             raise RerankerUnavailable("reranker circuit breaker open")
         payload = {"query": query, "documents": list(documents)}
         try:
-            if self._client is not None:
-                resp = await self._client.post(self._url, json=payload, headers=self._headers, timeout=self._timeout)
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout) as c:
-                    resp = await c.post(self._url, json=payload, headers=self._headers)
+            http_client = self._get_client()
+            resp = await http_client.post(self._url, json=payload, headers=self._headers, timeout=self._timeout)
             resp.raise_for_status()
             scores = resp.json()["scores"]
         except (httpx.HTTPError, TimeoutError, KeyError, ValueError, TypeError) as exc:  # gồm cả TimeoutException

@@ -460,3 +460,31 @@ def test_chat_service_parametric_fallback_and_greeting_end_to_end() -> None:
     assert ddi.json()["assistant_message"]["model_used"] is None
     assert gemini.calls == 1
     assert secondary.calls == 0
+
+
+def test_reranker_url_not_hijacked_by_ollama_base_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+    monkeypatch.delenv("RERANKER_URL", raising=False)
+    s1 = AiAssistantSettings(_env_file=None)
+    assert s1.ollama_base_url == "http://127.0.0.1:11434"
+    assert s1.reranker_url is None
+
+    monkeypatch.setenv("RERANKER_URL", "https://reranker.vitap.local")
+    s2 = AiAssistantSettings(_env_file=None)
+    assert s2.reranker_url == "https://reranker.vitap.local"
+
+
+def test_input_guard_allows_dung_thuoc_while_blocking_dung_stop_thuoc() -> None:
+    guard = InputGuard()
+    for ok_query in (
+        "Dùng thuốc Amlodipine cùng Simvastatin có sao không?",
+        "Tôi có nên dùng thuốc giảm đau khi mang thai không?",
+        "Dùng thuốc Metformin trước hay sau bữa ăn được không?",
+    ):
+        dec = guard.evaluate(ok_query)
+        assert dec.short_circuit is False, ok_query
+
+    blocked = guard.evaluate("Tôi có nên dừng thuốc huyết áp không?")
+    assert blocked.short_circuit is True
+    assert blocked.reason_code == "MEDICATION_CHANGE_REQUEST"
+    assert blocked.answer_status is AnswerStatus.NEEDS_CLINICIAN

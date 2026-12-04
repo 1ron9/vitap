@@ -12,16 +12,19 @@ from .text_utils import fold, lower_nfc
 
 _MARKER_GROUP = re.compile(r"\[(\s*\d{1,3}\s*(?:[,;]\s*\d{1,3}\s*)*)\]")
 
-# Câu khẳng định "an toàn" bị cấm (áp trên văn bản đã bỏ dấu)
-_SAFE_CLAIMS = re.compile("|".join(f"(?:{p})" for p in [
+# Câu khẳng định "an toàn" tích cực (chỉ cấm khi không có phủ định / disclaimer như "chưa có nghĩa là hoàn toàn an toàn")
+_POSITIVE_SAFE_CLAIMS = re.compile("|".join(f"(?:{p})" for p in [
     r"hoan toan an toan", r"an toan tuyet doi", r"tuyet doi an toan",
     r"an toan khi (uong|dung|su dung|ket hop) (chung|cung|ket hop)",
     r"(uong|dung|su dung) (chung|cung nhau|cung luc) (thoai mai|khong sao|an toan)",
-    r"khong sao ca", r"khong (co|ghi nhan duoc) bat ky tuong tac",
-    r"khong (co|hay co|he co|gay) tuong tac", r"hoan toan khong tuong tac", r"khong tuong tac gi",
     r"co the ket hop (an toan|thoai mai)", r"ket hop (an toan|thoai mai)",
 ]))
-# Cụm "uống/dùng chung được" chỉ cấm khi ngữ cảnh nói về thuốc/tương tác thuốc (tránh false positive như vitamin C + sắt)
+# Phủ nhận tương tác / cam đoan không tương tác (luôn cấm)
+_INTERACTION_DENIAL_CLAIMS = re.compile("|".join(f"(?:{p})" for p in [
+    r"khong sao ca", r"khong (co|ghi nhan duoc) bat ky tuong tac",
+    r"khong (co|hay co|he co|gay) tuong tac", r"hoan toan khong tuong tac", r"khong tuong tac gi",
+]))
+# Cụm "uống/dùng chung được" chỉ cấm khi không phủ định VÀ ngữ cảnh nói về thuốc/tương tác thuốc
 _CONDITIONAL_SAFE_DRUG_PHRASE = re.compile(r"(uong|dung|su dung) (chung|cung nhau|cung luc) duoc")
 _DRUG_CONTEXT_HINT = re.compile(r"\b(thuoc|hoat chat|tuong tac)\b")
 
@@ -43,7 +46,10 @@ _UNGROUNDED_DOSAGE_RX = re.compile(
     r"(?:uong|dung|su dung|tiem|nho|boi)\s+(?:khoang\s+|tu\s+)?\d+(?:[.,/-]\d+)?\s*(?:mg|g|mcg|ug|ml|l|iu|ui|vien|goi|ong|giot)\b"
     r"|\blieu\s+(?:khoang\s+|tu\s+)?\d+(?:[.,/-]\d+)?\s*(?:mg|g|mcg|ug|ml|iu|ui|vien|goi|ong)\b"
 )
-_NEGATION = re.compile(r"(khong|dung|tranh|cam|chua nen|tuyet doi khong|chi nen khi|chi khi)\s*\w*\s*\w*\s*$")
+_NEGATION = re.compile(
+    r"(?:khong|dung|tranh|cam|chua nen|tuyet doi khong|chi nen khi|chi khi|"
+    r"chua co nghia la|khong co nghia la|khong the khang dinh|khong dam bao)\s*(?:\w+\s*){0,3}$"
+)
 _CLINICIAN_SUBJECT = re.compile(r"(?:bac si|duoc si|chuyen gia|nhan vien y te)\s+(?:(?!ban\b)\w+\s+){0,4}$")
 
 
@@ -55,10 +61,10 @@ def _has_unnegated_match(
     fold_window: bool = False,
 ) -> bool:
     for m in pattern.finditer(text):
-        neg_window = text[max(0, m.start() - 28): m.start()]
+        neg_window = text[max(0, m.start() - 40): m.start()]
         if fold_window:
             neg_window = fold(neg_window)
-        # "không nên tự ý ngưng thuốc" -> được phép (có phủ định đứng trước)
+        # "không nên tự ý ngưng thuốc" / "chưa có nghĩa là hoàn toàn an toàn" -> được phép
         if _NEGATION.search(neg_window):
             continue
         if allow_clinician:
@@ -81,7 +87,9 @@ def _has_unnegated_directive(folded: str, accented: str | None = None) -> bool:
 
 
 def _has_forbidden_safe_claim(folded: str, interaction: InteractionContext | None, *, force_drug_context: bool = False) -> bool:
-    if _SAFE_CLAIMS.search(folded):
+    if _INTERACTION_DENIAL_CLAIMS.search(folded):
+        return True
+    if _has_unnegated_match(_POSITIVE_SAFE_CLAIMS, folded):
         return True
     if _has_unnegated_match(_CONDITIONAL_SAFE_DRUG_PHRASE, folded):
         if force_drug_context or (interaction is not None and interaction.asked) or _DRUG_CONTEXT_HINT.search(folded):

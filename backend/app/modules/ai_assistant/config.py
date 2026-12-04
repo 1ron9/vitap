@@ -26,9 +26,7 @@ class AiAssistantSettings(BaseSettings):
     final_top_k: int = 5
 
     # --- Reranker (§5.2) ---
-    reranker_url: str | None = Field(
-        default=None, validation_alias=AliasChoices("OLLAMA_BASE_URL", "RERANKER_URL")
-    )
+    reranker_url: str | None = Field(default=None, validation_alias="RERANKER_URL")
     reranker_timeout_s: float = 3.0
     min_rerank_score: float = 0.35  # (cần benchmark — Phong)
     # Khi reranker lỗi, dùng điểm gốc để vẫn chặn đoạn kém liên quan (cần benchmark):
