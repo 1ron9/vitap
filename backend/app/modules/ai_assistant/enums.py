@@ -28,14 +28,14 @@ class AnswerStatus(StrEnum):
 
 
 class WarningLevel(StrEnum):
-    """Giá trị phía API (Frontend). Cột DB dùng bộ NORMAL/CAUTION/WARNING/CRITICAL (schema v3)."""
+    """Giá trị phía API (Frontend) và constraint DB (INFO/WARNING/CRITICAL)."""
 
     INFO = "INFO"
     WARNING = "WARNING"
     CRITICAL = "CRITICAL"
 
 
-_TO_DB = {WarningLevel.INFO: "NORMAL", WarningLevel.WARNING: "WARNING", WarningLevel.CRITICAL: "CRITICAL"}
+_TO_DB = {WarningLevel.INFO: "INFO", WarningLevel.WARNING: "WARNING", WarningLevel.CRITICAL: "CRITICAL"}
 _FROM_DB = {
     "NORMAL": WarningLevel.INFO,
     "INFO": WarningLevel.INFO,

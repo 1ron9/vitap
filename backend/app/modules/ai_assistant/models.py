@@ -1,9 +1,15 @@
 """Application ORM aligned with the dev schema contract (v3.1)."""
+from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import Column, Uuid, Text, String, Date, DateTime, Integer, Boolean, Numeric, JSON, ForeignKey, UniqueConstraint, CheckConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from pgvector.sqlalchemy import Vector
 from app.core.database import Base
+
+
+def utcnow() -> datetime:
+    """Return timezone-aware UTC timestamp for ORM defaults and audit columns."""
+    return datetime.now(timezone.utc)
 
 class ChatSessions(Base):
     __tablename__ = "chat_sessions"
@@ -31,6 +37,7 @@ class MessageCitations(Base):
     __tablename__ = "message_citations"
     id = Column(Uuid, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))
     message_id = Column(Uuid, ForeignKey("chat_messages.id", ondelete="CASCADE"), nullable=False)
+    citation_index = Column(Integer, nullable=False)
     document_id = Column(Uuid, ForeignKey("knowledge_documents.id"))
     chunk_id = Column(Uuid, ForeignKey("knowledge_chunks.id"))
     drug_id = Column(Uuid, ForeignKey("drugs.id"))
@@ -39,6 +46,10 @@ class MessageCitations(Base):
     excerpt = Column(Text)
     interaction_id = Column(Uuid, ForeignKey("drug_interactions.id"))
     source_url = Column(Text)
+    __table_args__ = (
+        UniqueConstraint("message_id", "citation_index", name="uq_message_citations_message_index"),
+        CheckConstraint("citation_index > 0", name="chk_message_citation_index"),
+    )
 
 class AiFeedback(Base):
     __tablename__ = "ai_feedback"
@@ -78,3 +89,8 @@ class KnowledgeChunks(Base):
     embedding = Column(Vector(768))
     chunk_metadata = Column('metadata', JSON().with_variant(JSONB, "postgresql"))
     created_at = Column(DateTime(timezone=True), server_default=text('now()'))
+
+
+ChatSession = ChatSessions
+ChatMessage = ChatMessages
+MessageCitation = MessageCitations

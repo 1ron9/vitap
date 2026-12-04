@@ -40,17 +40,17 @@ class ChatRepository:
 
     # ------------------------------------------------------------ consent
     async def has_active_ai_consent(self, user_id: UUID) -> bool:
-        """Bản ghi consent mới nhất của user phải đang hiệu lực (granted, chưa revoke)."""
+        """Bản ghi consent mới nhất của user phải đang hiệu lực (đã chấp nhận, chưa revoke)."""
         row = (
             await self.db.execute(
                 text(
-                    "SELECT is_granted, revoked_at FROM user_consents "
-                    "WHERE user_id = :u AND consent_type = :t ORDER BY granted_at DESC LIMIT 1"
+                    "SELECT is_accepted, revoked_at FROM user_consents "
+                    "WHERE user_id = :u AND scope = :t ORDER BY consented_at DESC LIMIT 1"
                 ),
                 {"u": user_id, "t": CONSENT_SCOPE},
             )
         ).first()
-        return bool(row and row.is_granted and row.revoked_at is None)
+        return bool(row and row.is_accepted and row.revoked_at is None)
 
     # ------------------------------------------------------------ sessions
     async def create_session(self, user_id: UUID, title: str | None, mode: ContextMode) -> ChatSession:
