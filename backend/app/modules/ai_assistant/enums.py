@@ -28,7 +28,7 @@ class AnswerStatus(StrEnum):
 
 
 class WarningLevel(StrEnum):
-    """Giá trị phía API (Frontend) và constraint DB (INFO/WARNING/CRITICAL)."""
+    """Các mức cảnh báo dùng chung giữa API và PostgreSQL."""
 
     INFO = "INFO"
     WARNING = "WARNING"
