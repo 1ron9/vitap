@@ -8,19 +8,19 @@ thuốc và trợ lý thông tin y tế có dẫn nguồn.
 
 | Phân hệ | Hiện có | Đang phát triển |
 |---|---|---|
-| Tài khoản | Đăng ký email, JWT, refresh rotation, logout, danh tính và Guest session | Giao diện đăng ký và tự refresh phiên frontend |
-| M1 — Sức khỏe | Model/migration hồ sơ, bệnh nền, dị ứng, nhật ký, chỉ số, đợt dùng thuốc | API và giao diện nghiệp vụ |
-| M2 — Thuốc | Model/migration danh mục, prescription/OCR, private storage và worker xóa file | Upload/review/save, OCR thật, tra cứu và rule engine DDI |
+| Tài khoản | Đăng ký/đăng nhập UI, JWT, refresh rotation, logout, Guest và khôi phục phiên | Bảo mật nâng cao ngoài MVP |
+| M1 — Sức khỏe | Hồ sơ, Journal 4 chỉ số và triệu chứng có cấu trúc, preferences, medication courses, Dashboard số đo gốc và thống kê ngày/tuần/tháng | Dải tham chiếu theo ngữ cảnh thuộc task riêng |
+| M2 — Thuốc | Prescription OCR queue, PaddleOCR/VLM providers, private storage | UI review/save, tra cứu và rule engine DDI; chất lượng OCR cần benchmark |
 | M3 — Trợ lý | Model/migration hội thoại, vector 768 chiều, CLI kiểm tra JSONL | Ingestion, retrieval, guardrails và generation thật |
 
-Frontend dùng React/TypeScript/Vite, có đăng nhập email và routing. Các trang M1/M2/M3
-hiện thông báo đang phát triển. Fixture và prototype sandbox chỉ phục vụ thử nghiệm,
+Frontend dùng React/TypeScript/Vite. M1 chạy API thật hoặc mock adapter tách riêng;
+đọc [hướng dẫn Đợt A](docs/m1-phase-a.md), [bàn giao Đợt B/C](docs/m1-phase-b-c.md) và [hướng dẫn Dashboard](docs/m1-dashboard.md). Fixture và prototype sandbox chỉ phục vụ thử nghiệm,
 không phải bằng chứng y khoa.
 
 ## Chạy dự án
 
 Yêu cầu Git, Docker Engine/Desktop với Linux containers và Compose v2 hỗ trợ `up --wait`.
-Frontend dùng Node >=22.12 và npm; CI dùng Python 3.11 và Node 22.13.
+Frontend dùng Node >=22.12 và pnpm theo package.json; CI dùng Python 3.11 và Node 22.13.
 
 Tại gốc repo, tạo cấu hình local:
 
@@ -38,20 +38,23 @@ docker compose exec backend python -m data_seed.seed_dev
 ```
 
 Seed là bước tùy chọn, nạp fixture tổng hợp và có thể chạy lặp. Với DB có sẵn,
-đọc [hướng dẫn migration](DEVELOPMENT.md#database-và-migration) trước khi nâng cấp.
+đọc [hướng dẫn migration](docs/development.md#database-và-migration) trước khi nâng cấp.
+
+OCR mặc định dùng PaddleOCR cho ảnh đơn in. OCR luôn chạy trên ảnh tải lên thật,
+không lấy output mẫu; xem [hướng dẫn OCR](docs/development.md#ocr-thật-local).
 
 Mở terminal thứ hai để chạy frontend:
 
 ```powershell
 cd frontend
 Copy-Item .env.example .env
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-Linux/macOS dùng `cp .env.example .env`. Frontend mặc định dùng mock; đặt
-`VITE_USE_MOCK=false` rồi khởi động lại Vite để đăng nhập backend thật. Tạo tài khoản
-qua `POST /api/v1/auth/register` trong Swagger; mẫu request có trong OpenAPI.
+Linux/macOS dùng `cp .env.example .env`. Frontend mẫu đặt `VITE_USE_MOCK=false`;
+đổi true và khởi động lại Vite để dùng offline preview. Tạo tài khoản trên UI
+hoặc `POST /api/v1/auth/register` trong Swagger; mẫu request có trong OpenAPI.
 
 | Địa chỉ | Mục đích |
 |---|---|
@@ -60,16 +63,20 @@ qua `POST /api/v1/auth/register` trong Swagger; mẫu request có trong OpenAPI.
 | http://localhost:8000/health | Kiểm tra process backend |
 | http://localhost:8000/ready | Kiểm tra PostgreSQL/pgvector |
 
-`/ready` không xác nhận schema nghiệp vụ đã migrate. PostgreSQL trong Compose không
-publish cổng host; backend kết nối bằng hostname `db`.
+`/ready` không xác nhận schema nghiệp vụ đã migrate. PostgreSQL trong Compose publish
+`127.0.0.1:5432`; backend kết nối bằng hostname `db`.
 
 ## Tài liệu
 
-- [Kiến trúc và ranh giới module](ARCHITECTURE.md)
-- [Phát triển, migration và kiểm thử](DEVELOPMENT.md)
+Bắt đầu từ [mục lục docs/](docs/README.md). Tài liệu cấp dự án được quản lý trong Git;
+Drive lưu nguồn làm việc và dataset lớn.
+
+- [Drive chung của nhóm](https://drive.google.com/drive/folders/1_ik5G4XIdZu2JeFgXxFPTC7FoMAGTaZg) và [hướng dẫn tìm/đọc nguồn tài liệu](docs/DRIVE_GUIDE.md).
+- [Kiến trúc và ranh giới module](docs/architecture.md)
+- [Phát triển, migration và kiểm thử](docs/development.md)
 - [Đóng góp và quy trình nhánh](CONTRIBUTING.md)
 - [Hợp đồng API](contracts/README.md), [OpenAPI hiện hành](contracts/openapi.json)
-- [Lịch sử tổ chức lại codebase](CODEBASE_DEV_MIGRATION.md)
+- [Lịch sử tổ chức lại codebase](docs/history/codebase-migration.md)
 
 `main` lưu phiên bản nhóm đã chốt; `dev` là nhánh tích hợp và thử nghiệm lâu dài.
 Tính năng mới đi qua PR vào dev trước khi phát hành sang main qua PR đã duyệt.

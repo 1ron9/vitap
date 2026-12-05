@@ -26,13 +26,18 @@ build/
 .DS_Store
 Thumbs.db
 
-# Documentation (Kept local, untracked from Git)
-docs/
+# Private documentation and temporary exports (project docs are tracked)
+docs/private/
+docs/_exports/
 
 # Generated/private local state
 .pytest_cache/
+.superpowers/
 *.tsbuildinfo
 backend/storage/
+/storage/
+frontend/playwright-report/
+frontend/test-results/
 .setup_build.py
 .repo_admin.py
 data/raw/
