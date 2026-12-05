@@ -1,10 +1,15 @@
 """Router endpoints for Medication and Prescription OCR."""
+from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
+from pydantic import StringConstraints
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.modules.medication.catalog_schemas import CatalogPage, DrugDetail, DrugSummary, Ingredient
+from app.modules.medication.catalog_search import CatalogSearch
+from app.modules.medication.models import Ingredients
 from app.modules.medication.schemas import OcrJobResponse, OcrReviewRequest, OcrReviewResponse, PrescriptionUploadResponse
 from app.modules.medication.service import MAX_UPLOAD_BYTES, MedicationOcrService
 from app.shared.principal import Principal, get_principal
@@ -12,6 +17,46 @@ from app.shared.principal import Principal, get_principal
 router = APIRouter(tags=["F2/M2 - Số hóa Đơn thuốc & Dược phẩm"])
 ocr_service = MedicationOcrService()
 _READ_CHUNK_BYTES = 64 * 1024
+CatalogQuery = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255), Query()]
+CatalogPageNumber = Annotated[int, Query(ge=1, le=2_147_483_647)]
+CatalogPageSize = Annotated[int, Query(ge=1, le=100)]
+
+
+@router.get("/drugs", response_model=CatalogPage[DrugSummary])
+def search_drugs(
+    q: CatalogQuery,
+    ingredient_id: UUID | None = None,
+    page: CatalogPageNumber = 1,
+    page_size: CatalogPageSize = 20,
+    db: Session = Depends(get_db),
+):
+    return CatalogSearch(db).drugs(q, ingredient_id, page, page_size)
+
+
+@router.get("/drugs/{drug_id}", response_model=DrugDetail)
+def get_drug(drug_id: UUID, db: Session = Depends(get_db)):
+    result = CatalogSearch(db).drug(drug_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thuốc")
+    return result
+
+
+@router.get("/ingredients", response_model=CatalogPage[Ingredient])
+def search_ingredients(
+    q: CatalogQuery,
+    page: CatalogPageNumber = 1,
+    page_size: CatalogPageSize = 20,
+    db: Session = Depends(get_db),
+):
+    return CatalogSearch(db).ingredients(q, page, page_size)
+
+
+@router.get("/ingredients/{ingredient_id}", response_model=Ingredient)
+def get_ingredient(ingredient_id: UUID, db: Session = Depends(get_db)):
+    result = db.get(Ingredients, ingredient_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Không tìm thấy hoạt chất")
+    return result
 
 
 @router.post(

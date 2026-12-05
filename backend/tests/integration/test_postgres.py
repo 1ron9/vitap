@@ -91,3 +91,35 @@ def test_cascade_and_vector_index(engine):
     with engine.connect() as db:
         definition=db.scalar(text("SELECT indexdef FROM pg_indexes WHERE indexname='idx_knowledge_chunks_vector_hnsw'"))
         assert 'hnsw' in definition and 'vector_cosine_ops' in definition
+
+
+def test_m2_catalog_postgres_accent_and_trigram_search(engine):
+    from sqlalchemy.orm import Session
+    from app.modules.medication.catalog_search import CatalogSearch
+
+    with engine.connect() as connection:
+        transaction = connection.begin()
+        try:
+            drug_id, ingredient_id = uuid4(), uuid4()
+            connection.execute(
+                text("INSERT INTO drugs (id, brand_name) VALUES (:id, 'Đơn thử nghiệm Qzmetformin')"),
+                {"id": drug_id},
+            )
+            connection.execute(
+                text("INSERT INTO ingredients (id, name, normalized_name) VALUES "
+                     "(:id, 'Hoạt chất Qzmetformin', :normalized)"),
+                {"id": ingredient_id, "normalized": str(ingredient_id)},
+            )
+            connection.execute(
+                text("INSERT INTO drug_ingredients (drug_id, ingredient_id) VALUES (:drug, :ingredient)"),
+                {"drug": drug_id, "ingredient": ingredient_id},
+            )
+            with Session(connection) as db:
+                search = CatalogSearch(db)
+                for query in ("DON THU NGHIEM", "qzmetformn"):
+                    page = search.drugs(query, ingredient_id, page=1, page_size=20)
+                    assert [item.id for item in page.items] == [drug_id]
+                    assert page.items[0].ingredients[0].amount is None
+                assert search.ingredients("hoat chat qzmetformin", 1, 20).items[0].id == ingredient_id
+        finally:
+            transaction.rollback()
