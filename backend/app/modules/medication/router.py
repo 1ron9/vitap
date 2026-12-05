@@ -5,12 +5,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import StringConstraints
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.modules.medication import prescriptions
 from app.modules.medication.catalog_schemas import CatalogPage, DrugDetail, DrugSummary, Ingredient
 from app.modules.medication.catalog_search import CatalogSearch
+from app.modules.medication.interaction_schemas import InteractionCheck, InteractionReport
+from app.modules.medication.interactions import check_interactions
 from app.modules.medication.models import Ingredients
 from app.modules.medication.prescription_schemas import PrescriptionDetail, PrescriptionMetadata, PrescriptionPage
 from app.modules.medication.schemas import OcrJobResponse, OcrReviewRequest, OcrReviewResponse, PrescriptionUploadResponse
@@ -60,6 +63,18 @@ def get_ingredient(ingredient_id: UUID, db: Session = Depends(get_db)):
     if result is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hoạt chất")
     return result
+
+
+@router.post("/interactions/check", response_model=InteractionReport)
+def check_medication_interactions(
+    request: InteractionCheck,
+    principal: Principal = Depends(get_principal),
+    db: Session = Depends(get_db),
+):
+    try:
+        return check_interactions(db, request, principal)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Dữ liệu tương tác tạm thời không khả dụng") from None
 
 
 @router.get("/prescriptions", response_model=PrescriptionPage)
