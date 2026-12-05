@@ -1,4 +1,4 @@
-"""M3 routes wired to the application's Auth, database and domain services."""
+"""7 endpoint của Module 3 (VitaP_API_Docs.md §9). Điểm nối với Auth/DB do app chính truyền vào."""
 from typing import Annotated, AsyncIterator, Awaitable, Callable
 from uuid import UUID
 
@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .container import AiAssistantContainer
-from .errors import invalid_message_role, login_required, not_found, rate_limited
+from .errors import consent_required, invalid_message_role, login_required, not_found, rate_limited
 from .enums import MessageRole
 from .integration import Principal
 from .repositories.chat_repo import ChatRepository
@@ -29,19 +29,21 @@ from .services.explain_service import ExplainService
 def create_ai_assistant_router(
     *,
     get_principal: Callable[..., Principal | Awaitable[Principal]],
-    get_db_session: Callable[..., AsyncIterator[AsyncSession]],
+    get_db_session: Callable[..., AsyncIterator[AsyncSession] | Awaitable[AsyncSession] | AsyncSession],
     container: AiAssistantContainer,
     prefix: str = "/api/v1/ai",
 ) -> APIRouter:
     """
-    get_principal: Auth dependency that requires active AI consent.
-    get_db_session: one AsyncSession per request.
+    get_principal : FastAPI dependency của Auth. Thiếu/sai token → 401; Guest hợp lệ trả principal.is_guest=True.
+    get_db_session: FastAPI dependency trả AsyncSession (một session/request).
     """
     router = APIRouter(prefix=prefix, tags=["M3 · AI Health Assistant"])
 
-    async def ai_user(principal: Principal = Depends(get_principal)) -> Principal:
+    async def ai_user(principal: Principal = Depends(get_principal), db: AsyncSession = Depends(get_db_session)) -> Principal:
         if principal.is_guest:
-            raise login_required()
+            raise login_required()  # Guest không được dùng M3
+        if not await ChatRepository(db).has_active_ai_consent(principal.user_id):
+            raise consent_required()
         return principal
 
     def _limit(limiter_name: str):  # noqa: ANN202

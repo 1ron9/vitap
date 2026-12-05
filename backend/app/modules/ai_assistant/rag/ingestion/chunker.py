@@ -1,8 +1,8 @@
 """Hybrid Chunking 2 tầng (thiết kế §4.1): MarkdownHeader → SemanticChunker (>400 token) → chặn trần 500 token → gắn header ngữ cảnh."""
 from __future__ import annotations
 
-import math
 import logging
+import math
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Literal, Sequence

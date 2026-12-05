@@ -64,7 +64,7 @@ _UPSERT_DOC = text(
 INSERT INTO knowledge_documents
     (id, title, document_type, source_name, source_url, version, published_at, status, license_info, external_id)
 VALUES (:id, :title, :dtype, :source_name, :source_url, :version, :published_at, 'ACTIVE', :license, :external_id)
-ON CONFLICT (source_name, external_id) DO UPDATE SET
+ON CONFLICT (source_name, external_id) WHERE external_id IS NOT NULL DO UPDATE SET
     title = EXCLUDED.title, document_type = EXCLUDED.document_type, source_url = EXCLUDED.source_url,
     version = EXCLUDED.version, published_at = EXCLUDED.published_at, license_info = EXCLUDED.license_info
 RETURNING id

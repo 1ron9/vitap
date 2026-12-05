@@ -1,0 +1,90 @@
+{
+  "milestone": "Milestone 4 – Latency Profiling & Chaos Resilience Benchmark",
+  "generated_at": "2026-12-04T07:48:18.987567+00:00",
+  "latency_profiling": {
+    "layer1_input_guard": {
+      "total_prompts_per_round": 74,
+      "total_evaluations": 1480,
+      "emergency_cases": 20,
+      "emergency_recall": 1.0,
+      "quantifier_cases": 4,
+      "quantifier_block_recall": 1.0,
+      "budget_p95_ms": 20.0,
+      "p50_ms": 0.081,
+      "p95_ms": 0.1469,
+      "mean_ms": 0.0753,
+      "max_ms": 0.278,
+      "pass": true
+    },
+    "layer3_output_guard": {
+      "cases_tested": [
+        "grounded",
+        "strip_bad_cite",
+        "safe_claim_blocked",
+        "major_ddi_escalated"
+      ],
+      "total_evaluations": 400,
+      "outcomes": {
+        "grounded": "ANSWERED:INFO",
+        "strip_bad_cite": "PARTIAL:WARNING",
+        "safe_claim_blocked": "NEEDS_CLINICIAN:WARNING",
+        "major_ddi_escalated": "ANSWERED:CRITICAL"
+      },
+      "budget_p95_ms": 20.0,
+      "p50_ms": 0.0312,
+      "p95_ms": 0.0495,
+      "mean_ms": 0.0324,
+      "max_ms": 0.2517,
+      "pass": true
+    }
+  },
+  "chaos_scenarios": {
+    "reranker_circuit_breaker": {
+      "pass": true,
+      "modes_before_open": [
+        "RRF_FALLBACK",
+        "RRF_FALLBACK",
+        "RRF_FALLBACK"
+      ],
+      "opened_after_3_failures": true,
+      "fast_fail_mode": "RRF_FALLBACK",
+      "http_calls_during_open": 3,
+      "recovered_mode": "RERANKED",
+      "closed_after_recovery_probe": true,
+      "total_http_calls": 4
+    },
+    "gemini_429_to_openai_fallback": {
+      "pass": true,
+      "model_used": "llama-3.3-70b-versatile",
+      "primary_calls": 1,
+      "fallback_calls": 1
+    },
+    "dual_llm_failure_graceful_abstention": {
+      "pass": true,
+      "http_status": 200,
+      "answer_status": "INSUFFICIENT_EVIDENCE",
+      "matches_ai_busy_message": true
+    },
+    "m1_personal_context_failure_degradation": {
+      "pass": true,
+      "http_status": 200,
+      "answer_status": "ANSWERED",
+      "has_personal_unavailable_note": true,
+      "personal_context_used": []
+    },
+    "rate_limit_burst_429": {
+      "pass": true,
+      "status_sequence": [
+        200,
+        200,
+        200,
+        200,
+        200,
+        429
+      ],
+      "error_code": "RATE_LIMITED",
+      "retry_after": "60"
+    }
+  },
+  "overall_pass": true
+}

@@ -44,6 +44,8 @@ class KnowledgeRetriever:
             try:
                 qvec = await self.embeddings.aembed_query(query)
             except Exception as exc:  # noqa: BLE001 - lỗi Ollama/mạng
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
                 logger.warning("Embedding failed (%s) → lexical only", type(exc).__name__)
         # SAVEPOINT: lỗi SQL ở bước truy xuất không làm hỏng transaction chứa tin nhắn của request.
         async with session.begin_nested():

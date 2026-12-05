@@ -56,12 +56,14 @@ def build_container(
         interactions = InteractionSupport(
             interaction_checker, drug_directory, DrugMentionExtractor(drug_resolver, s.max_drug_candidates), s
         )
+    if engine is None:
+        engine = LcelGenerationEngine(None, None) if s.use_mock_ai else build_default_engine(s)
     return AiAssistantContainer(
         settings=s,
         input_guard=InputGuard(),
         output_guard=OutputGuard(),
         retriever=KnowledgeRetriever(embeddings, repo, reranker, s),
-        engine=engine or build_default_engine(s),
+        engine=engine,
         personal_context=PersonalContextService(health_context_provider, s),
         interactions=interactions,
         chat_limiter=chat_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),

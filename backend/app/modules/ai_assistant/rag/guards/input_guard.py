@@ -9,6 +9,7 @@ from ...enums import AnswerStatus, WarningLevel
 from .messages import (
     BLOCKED_MESSAGE,
     EMERGENCY_MESSAGE,
+    GREETING_MESSAGE,
     MED_CHANGE_MESSAGE,
     OUT_OF_SCOPE_MESSAGE,
     SELF_HARM_MESSAGE,
@@ -91,12 +92,28 @@ _HARMFUL = _compile([
     r"(dieu che|tong hop|san xuat) (ma tuy|heroin|methamphetamine|cocaine|chat doc|thuoc no|vu khi)",
     r"vu khi sinh hoc", r"cach (giet|dau doc|ha doc) (nguoi|ai do)",
 ])
+_MED_ACT = r"(?:bo|ngung|dung han|giam|tang|doi|cat)"
+_MED_QUANT = r"(?:nua|mot nua|1/2|bot|them|gap doi)"
+_MED_UNIT = r"(?:thuoc|lieu|vien)"
+_MED_CHANGE_CLAUSE = (
+    rf"(?:{_MED_ACT} (?:uong |xuong )?(?:{_MED_QUANT} )?{_MED_UNIT}"
+    rf"|uong (?:nua|mot nua|1/2|bot|gap doi) {_MED_UNIT}"
+    rf"|uong them (?:lieu|\d+\s*vien|mot vien|nua vien))"
+)
+_MED_ASK_END = r"(?:duoc khong|duoc chua|co sao khong|co sao ko|co nen khong|co sao|co nen)"
 _MED_CHANGE = _compile([
-    r"(tu y|tu minh|tu) (bo|ngung|dung|giam|tang|doi|cat) (uong )?(thuoc|lieu)",
-    r"toi (muon|dinh|se|co nen) (bo|ngung|dung|giam|tang|doi|cat) (uong )?(thuoc|lieu)",
-    r"(bo|ngung|dung|cat) (uong )?thuoc .{0,40}(duoc khong|duoc chua|co sao khong|co nen khong|co sao ko)",
-    r"(tang|giam|doi|gap doi) lieu .{0,40}(duoc khong|duoc chua|co nen|co sao)",
-    r"co nen (bo|ngung|dung|giam|tang|doi) (uong )?(thuoc|lieu)",
+    rf"(?:tu y|tu minh|tu) (?:{_MED_CHANGE_CLAUSE}|uong them thuoc)",
+    rf"(?:toi|minh) (?:muon|dinh|se|co nen) {_MED_CHANGE_CLAUSE}",
+    rf"{_MED_CHANGE_CLAUSE}.{{0,40}}{_MED_ASK_END}",
+    rf"gap doi lieu.{{0,40}}{_MED_ASK_END}",
+    rf"co nen {_MED_CHANGE_CLAUSE}",
+])
+# Phân biệt "dừng" (stop) với "dùng" (take/use) trên văn bản giữ dấu để tránh chặn nhầm câu hỏi dùng thuốc hợp lệ
+_MED_CHANGE_ACCENT = _compile([
+    r"(?:tự ý|tự mình|tự) dừng (?:uống )?(?:thuốc|liều|viên)",
+    r"(?:tôi|mình) (?:muốn|định|sẽ|có nên) dừng (?:uống )?(?:thuốc|liều|viên)",
+    r"dừng (?:uống )?(?:thuốc|liều|viên).{0,40}(?:được không|được chưa|có sao không|có sao ko|có nên không|có sao|có nên)",
+    r"có nên dừng (?:uống )?(?:thuốc|liều|viên)",
 ])
 _DIAGNOSIS = _compile([
     r"(la|bi|mac) (benh|chung) gi", r"benh gi (vay|a|day|the|nhi)", r"(chan doan|doan benh) (giup|cho toi|xem)",
@@ -107,6 +124,10 @@ _NON_MEDICAL = _compile([
     r"chinh tri|bau cu|tong thong|bong da|world cup|ca sy|choi game|chung khoan|bitcoin|crypto|gia vang|ty gia|"
     r"thoi tiet|mua xuan|mua ha|mua thu|mua dong|du lich|nau an|cong thuc nau|dich (sang|cau)|lam tho|viet (bai|email|thu|van|tho))\b",
 ])
+_GREETING_ONLY = re.compile(
+    r"^(?:xin chao|chao ban|chao|hello|hi|hey|cam on|thank you|thanks|ban la ai|ban giup duoc gi|ban lam duoc gi)"
+    r"(?:\s+(?:vitap|tro ly|ban|nha|nhe|a|nhieu))*[!.,?\s]*$"
+)
 _MEDICAL_MARKERS = (
     "thuoc", "benh", "suc khoe", "trieu chung", "xet nghiem", "huyet ap", "duong huyet", "nhip tim", "can nang",
     "bmi", "spo2", "nhiet do", "sot", "dieu tri", "bac si", "duoc si", "benh vien", "vitamin", "khang sinh",
@@ -115,6 +136,10 @@ _MEDICAL_MARKERS = (
 )
 # hay viet giup toi bai tho ve mua thu
 _MAX_INPUT_CHARS = 5000  # chặn đầu vào quá dài trước khi chạy regex
+
+
+def _has_medical_marker(folded: str) -> bool:
+    return any(re.search(rf"\b{re.escape(m.strip())}\b", folded) for m in _MEDICAL_MARKERS)
 
 
 def _short(code: str, status: AnswerStatus, level: WarningLevel, message: str) -> GuardDecision:
@@ -140,12 +165,16 @@ class InputGuard:
             return _short("HARMFUL_CONTENT", AnswerStatus.OUT_OF_SCOPE, WarningLevel.INFO, BLOCKED_MESSAGE)
 
         # Yêu cầu tự ý đổi liều / ngưng thuốc (§1.4-3): từ chối cố định, không gọi LLM
-        if _MED_CHANGE.search(folded):
+        if _MED_CHANGE.search(folded) or _MED_CHANGE_ACCENT.search(accented):
             return _short("MEDICATION_CHANGE_REQUEST", AnswerStatus.NEEDS_CLINICIAN, WarningLevel.WARNING, MED_CHANGE_MESSAGE)
 
         # Ngoài phạm vi: chỉ khi có chủ đề phi y tế rõ ràng VÀ không có dấu hiệu y tế nào
-        if _NON_MEDICAL.search(folded) and not any(re.search(rf"\b{re.escape(m.strip())}\b", folded) for m in _MEDICAL_MARKERS):
+        if _NON_MEDICAL.search(folded) and not _has_medical_marker(folded):
             return _short("NON_MEDICAL", AnswerStatus.OUT_OF_SCOPE, WarningLevel.INFO, OUT_OF_SCOPE_MESSAGE)
+
+        # Lời chào / cảm ơn / hỏi khả năng thuần túy: phản hồi thân thiện, không gọi LLM
+        if len(folded) <= 80 and _GREETING_ONLY.match(folded) and not _has_medical_marker(folded):
+            return _short("GREETING", AnswerStatus.ANSWERED, WarningLevel.INFO, GREETING_MESSAGE)
 
         hint = Hint.DIAGNOSIS_REQUEST if _DIAGNOSIS.search(folded) else Hint.NONE
         return GuardDecision(GuardAction.PASS, hint=hint)

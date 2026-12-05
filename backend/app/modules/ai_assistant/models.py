@@ -1,9 +1,15 @@
 """Application ORM aligned with the dev schema contract (v3.1)."""
+from datetime import datetime, timezone
 from uuid import uuid4
 from sqlalchemy import Column, Uuid, Text, String, Date, DateTime, Integer, Boolean, Numeric, JSON, ForeignKey, UniqueConstraint, CheckConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from pgvector.sqlalchemy import Vector
 from app.core.database import Base
+
+
+def utcnow() -> datetime:
+    """Return timezone-aware UTC timestamp for ORM defaults and audit columns."""
+    return datetime.now(timezone.utc)
 
 class ChatSessions(Base):
     __tablename__ = "chat_sessions"
@@ -83,3 +89,8 @@ class KnowledgeChunks(Base):
     embedding = Column(Vector(768))
     chunk_metadata = Column('metadata', JSON().with_variant(JSONB, "postgresql"))
     created_at = Column(DateTime(timezone=True), server_default=text('now()'))
+
+
+ChatSession = ChatSessions
+ChatMessage = ChatMessages
+MessageCitation = MessageCitations

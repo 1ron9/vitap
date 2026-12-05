@@ -12,7 +12,7 @@ class AiAssistantSettings(BaseSettings):
 
     # --- Hạ tầng ---
     database_url: str | None = None  # chỉ dùng cho CLI nạp dữ liệu, dạng postgresql+asyncpg://...
-    ollama_base_url: str | None = None
+    ollama_base_url: str | None = "http://127.0.0.1:11434"  # Ollama cục bộ phục vụ nomic-embed-text-v2-moe
     use_mock_ai: bool = True
 
     # --- Embedding (§4.2) ---
@@ -27,7 +27,7 @@ class AiAssistantSettings(BaseSettings):
     final_top_k: int = 5
 
     # --- Reranker (§5.2) ---
-    reranker_url: str | None = None
+    reranker_url: str | None = Field(default=None, validation_alias="RERANKER_URL")
     reranker_timeout_s: float = 3.0
     min_rerank_score: float = 0.35  # (cần benchmark — Phong)
     # Khi reranker lỗi, dùng điểm gốc để vẫn chặn đoạn kém liên quan (cần benchmark):
@@ -38,13 +38,24 @@ class AiAssistantSettings(BaseSettings):
     gemini_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "GOOGLE_API_KEY")
     )
+    gemini_api_key_fallback: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("GEMINI_API_KEY_FALL_BACK", "GEMINI_API_KEY_FALLBACK")
+    )
     primary_llm_model: str = Field(
         default="gemini-3.1-flash-lite",
         validation_alias=AliasChoices("GEMINI_MODEL", "PRIMARY_LLM_MODEL"),
     )
     primary_llm_timeout_s: float = 15.0
-    fallback_llm_model: str = "medgemma"
-    fallback_llm_timeout_s: float = 25.0
+    fallback_llm_base_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("FALLBACK_LLM_BASE_URL", "GROQ_BASE_URL", "OPENAI_FALLBACK_BASE_URL"),
+    )
+    fallback_llm_api_key: SecretStr | None = Field(
+        default=None,
+        validation_alias=AliasChoices("FALLBACK_LLM_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY", "DEEPSEEK_API_KEY"),
+    )
+    fallback_llm_model: str = "llama-3.3-70b-versatile"
+    fallback_llm_timeout_s: float = 20.0
     kaggle_medgemma_ngrok_url: str | None = None
     llm_temperature: float = 0.1
 
@@ -56,6 +67,7 @@ class AiAssistantSettings(BaseSettings):
     max_drug_candidates: int = 12
     stale_vitals_days: int = 30
     emergency_hotline: str = "115"
+    allow_parametric_fallback: bool = True
 
 
 @lru_cache

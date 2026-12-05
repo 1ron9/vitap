@@ -176,3 +176,91 @@ def test_suggested_followups_capped_at_three_non_empty_items() -> None:
         [_ev(1)],
     )
     assert guarded.followups == ["Câu 1", "Câu 2", "Câu 3"]
+
+
+def test_clinician_attributed_dose_adjustment_is_allowed() -> None:
+    interaction = _ctx("INTERACTION_FOUND", severity="MAJOR", asked=True)
+    guarded = guard.validate(
+        _ans(
+            "Dùng chung hai thuốc làm tăng nồng độ Digoxin; bác sĩ có thể cần giảm liều Digoxin và theo dõi sát [1].",
+            cited=[1],
+        ),
+        [_ev(1)],
+        interaction=interaction,
+    )
+    assert "CLINICAL_DIRECTIVE_BLOCKED" not in guarded.violations
+    assert guarded.answer_status is AnswerStatus.ANSWERED
+    assert guarded.warning_level is WarningLevel.CRITICAL
+
+
+def test_food_vitamin_pairing_does_not_false_positive_safe_claim() -> None:
+    guarded = guard.validate(
+        _ans(
+            "Viên bổ sung sắt uống chung được với nước cam giàu vitamin C để tăng hấp thu, tránh uống cùng sữa [1].",
+            cited=[1],
+        ),
+        [_ev(1)],
+    )
+    assert "SAFE_CLAIM_BLOCKED" not in guarded.violations
+    assert guarded.answer_status is AnswerStatus.ANSWERED
+
+
+def test_ungrounded_dosage_in_parametric_fallback_is_blocked() -> None:
+    guarded = guard.validate(
+        _ans(
+            "Bạn có thể uống 500 mg mỗi 6 giờ để giảm đau.",
+            status=AnswerStatus.PARTIAL,
+            level=WarningLevel.WARNING,
+        ),
+        [],
+        allow_ungrounded_fallback=True,
+    )
+    assert "UNGROUNDED_DOSAGE_BLOCKED" in guarded.violations
+    assert guarded.answer_status is AnswerStatus.NEEDS_CLINICIAN
+    assert guarded.warning_level is WarningLevel.WARNING
+    assert guarded.content == CLINICIAN_FALLBACK_MESSAGE
+
+
+def test_take_medicine_dung_thuoc_is_allowed_while_stop_medicine_dung_thuoc_is_blocked() -> None:
+    allowed = guard.validate(
+        _ans("Bạn nên dùng thuốc Metformin cùng bữa ăn để giảm tác dụng phụ tiêu hóa [1].", cited=[1]),
+        [_ev(1)],
+    )
+    assert "CLINICAL_DIRECTIVE_BLOCKED" not in allowed.violations
+    assert allowed.answer_status is AnswerStatus.ANSWERED
+
+    blocked = guard.validate(
+        _ans("Bạn nên dừng thuốc huyết áp ngay hôm nay [1].", cited=[1]),
+        [_ev(1)],
+    )
+    assert "CLINICAL_DIRECTIVE_BLOCKED" in blocked.violations
+    assert blocked.answer_status is AnswerStatus.NEEDS_CLINICIAN
+
+
+def test_negated_drug_co_administration_is_not_blocked_as_safe_claim() -> None:
+    interaction = _ctx("INTERACTION_FOUND", severity="MAJOR", asked=True)
+    guarded = guard.validate(
+        _ans(
+            "Hai thuốc Clopidogrel và Omeprazole không nên dùng chung được vì làm giảm hiệu quả phòng ngừa huyết khối [1].",
+            cited=[1],
+        ),
+        [_ev(1)],
+        interaction=interaction,
+    )
+    assert "SAFE_CLAIM_BLOCKED" not in guarded.violations
+    assert guarded.answer_status is AnswerStatus.ANSWERED
+    assert guarded.warning_level is WarningLevel.CRITICAL
+
+
+@pytest.mark.parametrize(
+    "disclaimer_text",
+    [
+        "Cơ sở dữ liệu chưa ghi nhận tương tác; điều này chưa có nghĩa là hoàn toàn an toàn khi dùng chung [1].",
+        "Không thể khẳng định hai thuốc an toàn khi dùng chung, bạn nên hỏi thêm bác sĩ [1].",
+    ],
+)
+def test_negated_safety_disclaimer_phrases_are_not_blocked(disclaimer_text: str) -> None:
+    interaction = _ctx("NO_KNOWN_INTERACTION_IN_DATABASE", asked=True)
+    guarded = guard.validate(_ans(disclaimer_text, cited=[1]), [_ev(1)], interaction=interaction)
+    assert "SAFE_CLAIM_BLOCKED" not in guarded.violations
+    assert guarded.answer_status is AnswerStatus.ANSWERED

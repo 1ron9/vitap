@@ -35,6 +35,7 @@ class WarningLevel(StrEnum):
     CRITICAL = "CRITICAL"
 
 
+_TO_DB = {WarningLevel.INFO: "INFO", WarningLevel.WARNING: "WARNING", WarningLevel.CRITICAL: "CRITICAL"}
 _FROM_DB = {
     "NORMAL": WarningLevel.INFO,
     "INFO": WarningLevel.INFO,
@@ -42,6 +43,10 @@ _FROM_DB = {
     "WARNING": WarningLevel.WARNING,
     "CRITICAL": WarningLevel.CRITICAL,
 }
+
+
+def warning_to_db(level: WarningLevel) -> str:
+    return _TO_DB[level]
 
 
 def warning_from_db(value: str | None) -> WarningLevel:

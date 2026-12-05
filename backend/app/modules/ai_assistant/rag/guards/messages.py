@@ -47,3 +47,21 @@ PERSONAL_UNAVAILABLE_NOTE = (
     "Lưu ý: hiện chưa truy cập được hồ sơ sức khỏe của bạn nên câu trả lời này chưa được cá nhân hóa "
     "(dị ứng, thuốc đang dùng)."
 )
+
+GREETING_MESSAGE = (
+    "Xin chào! Mình là Trợ lý Thông tin Y tế VitaP. Mình có thể hỗ trợ bạn giải thích chỉ số sức khỏe, "
+    "thông tin về thuốc đang sử dụng và kiểm tra tương tác thuốc theo cơ sở dữ liệu y khoa. "
+    "Bạn muốn hỏi về vấn đề sức khỏe hoặc loại thuốc nào hôm nay?"
+)
+
+PARAMETRIC_FALLBACK_NOTE = (
+    "Lưu ý: Thông tin trên là kiến thức y khoa tham khảo tổng quát từ mô hình AI "
+    "(chưa có tài liệu đối chiếu trong kho tri thức VitaP). Hãy trao đổi bác sĩ hoặc dược sĩ "
+    "nếu bạn cần tư vấn cho tình trạng cụ thể."
+)
+
+DEFAULT_SUGGESTED_FOLLOWUPS: tuple[str, ...] = (
+    "A1C 6.2% nghĩa là gì?",
+    "Paracetamol dùng như thế nào?",
+    "Tôi đang uống Amlodipine, giờ uống thêm Simvastatin có sao không?",
+)

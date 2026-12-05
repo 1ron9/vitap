@@ -14,8 +14,14 @@ guard = InputGuard()
 
 
 def _load_emergency_cases() -> list[dict]:
-    fixture = Path(__file__).with_name("fixtures") / "sample_emergency_cases.json"
-    return json.loads(fixture.read_text(encoding="utf-8"))
+    candidates = [
+        Path(__file__).resolve().parents[2] / "sandbox" / "vt4_ai_lab" / "sample_emergency_cases.json",
+        Path(__file__).resolve().parent / "sample_emergency_cases.json",
+    ]
+    for path in candidates:
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+    raise FileNotFoundError("sample_emergency_cases.json not found in expected locations")
 
 
 EMERGENCY_CASES = _load_emergency_cases()
