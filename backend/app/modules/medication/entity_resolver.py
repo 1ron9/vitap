@@ -48,6 +48,24 @@ except ImportError:  # pragma: no cover
 
 _COMPACT_WS_RE = re.compile(r"\s+")
 _LEADING_NUM_RE = re.compile(r"(\d+(?:[.,]\d+)?)")
+_PAREN_SEGMENT_RE = re.compile(r"\(([^()]+)\)")
+
+
+def _split_parenthesized_segments(raw_name: str) -> List[str]:
+    """Extract inner brand/generic aliases and outer stem from 'Generic (Brand)' strings."""
+    if "(" not in raw_name:
+        return []
+    inners = [m.group(1).strip() for m in _PAREN_SEGMENT_RE.finditer(raw_name) if m.group(1).strip()]
+    if not inners:
+        return []
+    outer = _PAREN_SEGMENT_RE.sub(" ", raw_name)
+    outer = _COMPACT_WS_RE.sub(" ", outer).strip(" -:,+")
+    # Prefer the parenthesized brand first (most specific in BHYT 'Generic (Brand)' format), then outer
+    parts: List[str] = []
+    for seg in (*inners, outer):
+        if seg and seg not in parts:
+            parts.append(seg)
+    return parts
 
 
 @dataclass
@@ -303,8 +321,21 @@ class DrugCatalogIndex:
 
         scores: Dict[int, float] = defaultdict(float)
 
-        # 1. Token & 3-char prefix boosts
-        q_tokens = {t for t in (q_core or q_clean).split() if len(t) >= 2}
+        # 1. Token & 3-char prefix boosts (include core tokens from parenthesized segments only,
+        # never strength suffixes like '250mg' that would pull in unrelated same-dose drugs)
+        paren_cores = [
+            c
+            for seg in _split_parenthesized_segments(raw_name)
+            for c in (normalize_drug_core_name(seg),)
+            if c
+        ]
+        variant_texts = [q_core or q_clean, *paren_cores]
+        q_tokens = {
+            t
+            for vt in variant_texts
+            for t in vt.split()
+            if len(t) >= 2
+        }
         for tok in q_tokens:
             postings = self.token_map.get(tok)
             if postings and len(postings) <= self._max_posting_cutoff:
@@ -319,7 +350,9 @@ class DrugCatalogIndex:
                         scores[idx] += p_boost
 
         # 2. Character 3-gram IDF accumulation
-        q_grams = set(char_trigrams(q_core)) | set(char_trigrams(q_clean))
+        q_grams: Set[str] = set(char_trigrams(q_core)) | set(char_trigrams(q_clean))
+        for pc in paren_cores:
+            q_grams.update(char_trigrams(pc))
         informative_grams = [
             g
             for g in q_grams
@@ -490,22 +523,48 @@ class DrugEntityResolver:
     def build_query_variants(raw_name: str, raw_strength: Optional[str] = None) -> List[str]:
         """Generate normalized query variants matching VitaP service.py conventions."""
         variants: List[str] = []
-        base = clean_drug_name(raw_name, strip_diacritics=True)
-        core = normalize_drug_core_name(raw_name)
-        for v in (base, core):
-            if v and v not in variants:
-                variants.append(v)
 
-        if raw_strength:
-            clean_str = raw_strength.strip()
-            compact_str = _COMPACT_WS_RE.sub("", clean_str)
-            num_match = _LEADING_NUM_RE.match(compact_str)
-            num_prefix = num_match.group(1) if num_match else ""
-            for suffix in (clean_str, compact_str, num_prefix):
-                if suffix and core:
-                    cand = clean_drug_name(f"{core} {suffix}", strip_diacritics=True)
-                    if cand and cand not in variants:
-                        variants.append(cand)
+        def _add(val: str) -> None:
+            if val and val not in variants:
+                variants.append(val)
+
+        segments = [raw_name, *_split_parenthesized_segments(raw_name)]
+        clean_str = raw_strength.strip() if raw_strength else ""
+        compact_str = _COMPACT_WS_RE.sub("", clean_str) if clean_str else ""
+        num_match = _LEADING_NUM_RE.match(compact_str) if compact_str else None
+        num_prefix = num_match.group(1) if num_match else ""
+        num_clean = clean_drug_name(num_prefix, strip_diacritics=True) if num_prefix else ""
+
+        for seg in segments:
+            base = clean_drug_name(seg, strip_diacritics=True)
+            core = normalize_drug_core_name(seg)
+            _add(base)
+            _add(core)
+
+            cores_for_suffix = [core]
+            # De-glue trailing strength number only when verified by `raw_strength`
+            # (e.g. 'KAVASDIN5' + '5mg' -> 'kavasdin 5' / 'kavasdin', while 'Paracetamo1' + '500mg' is untouched).
+            if (
+                num_clean
+                and core
+                and len(core) > len(num_clean) + 2
+                and core.endswith(num_clean)
+                and core[-len(num_clean) - 1].isalpha()
+            ):
+                stem = core[: -len(num_clean)].strip()
+                if stem:
+                    _add(f"{stem} {num_clean}")
+                    _add(stem)
+                    cores_for_suffix.append(stem)
+
+            if raw_strength:
+                for c_stem in cores_for_suffix:
+                    if not c_stem:
+                        continue
+                    for suffix in (clean_str, compact_str, num_prefix):
+                        if suffix:
+                            _add(clean_drug_name(f"{c_stem} {suffix}", strip_diacritics=True))
+
         return variants
 
     def _score_prepared_drug(
@@ -639,11 +698,23 @@ class DrugEntityResolver:
         confusable_ids: List[str] = []
         triggered_pairs: List[Tuple[str, str]] = []
 
+        top1_gen = normalize_drug_core_name(top1.drug.generic_name or "")
+        top1_brand = normalize_drug_core_name(top1.drug.brand_name)
+
         top2_distinct: Optional[ScoredCandidate] = None
+        top2_diff_drug: Optional[ScoredCandidate] = None
         for cand in ranked_candidates[1:]:
             if self._is_distinct_clinical_drug(top1.drug, cand.drug):
-                top2_distinct = cand
-                break
+                if top2_distinct is None:
+                    top2_distinct = cand
+                cand_gen = normalize_drug_core_name(cand.drug.generic_name or "")
+                cand_brand = normalize_drug_core_name(cand.drug.brand_name)
+                same_active = bool(top1_gen and cand_gen and top1_gen == cand_gen) or (
+                    not top1_gen and not cand_gen and top1_brand == cand_brand
+                )
+                if not same_active:
+                    top2_diff_drug = cand
+                    break
 
         margin: Optional[float] = (
             round(top1.final_score - top2_distinct.final_score, 4)
@@ -653,6 +724,14 @@ class DrugEntityResolver:
 
         # Rule 1: Curated LASA registry match on query or top-1 drug
         query_core = normalize_drug_core_name(raw_name)
+        query_cores = {
+            c
+            for c in (
+                query_core,
+                *(normalize_drug_core_name(seg) for seg in _split_parenthesized_segments(raw_name)),
+            )
+            if c
+        }
         top1_names = [
             normalize_drug_core_name(top1.drug.brand_name),
             normalize_drug_core_name(top1.drug.generic_name or ""),
@@ -663,7 +742,7 @@ class DrugEntityResolver:
             top1_counterparts.update(self._is_curated_lasa_name(nm))
 
         if query_counterparts or top1_counterparts:
-            exact_self_match = query_core in top1_names
+            exact_self_match = bool(query_cores.intersection(top1_names))
             if not exact_self_match:
                 for nm in top1_names:
                     if nm and (
@@ -697,49 +776,49 @@ class DrugEntityResolver:
                 reasons.append(f"curated_lasa_high_alert_drug:{top1.drug.brand_name}")
 
         # Rule 2: Algorithmic LASA collision with a distinct candidate
-        if top2_distinct is not None:
-            if margin is not None and margin < lasa_cfg.lasa_min_top2_margin:
-                reasons.append(
-                    f"narrow_top2_margin:{margin:.4f}<{lasa_cfg.lasa_min_top2_margin:.4f}"
-                )
-                if top2_distinct.drug.drug_id not in confusable_ids:
-                    confusable_ids.append(top2_distinct.drug.drug_id)
+        if top2_distinct is not None and margin is not None and margin < lasa_cfg.lasa_min_top2_margin:
+            reasons.append(
+                f"narrow_top2_margin:{margin:.4f}<{lasa_cfg.lasa_min_top2_margin:.4f}"
+            )
+            if top2_distinct.drug.drug_id not in confusable_ids:
+                confusable_ids.append(top2_distinct.drug.drug_id)
 
-            if top2_distinct.raw_similarity >= lasa_cfg.lasa_candidate_similarity_threshold:
+        if top2_diff_drug is not None:
+            if top2_diff_drug.raw_similarity >= lasa_cfg.lasa_candidate_similarity_threshold:
                 reasons.append(
-                    f"high_similarity_rival:{top2_distinct.drug.brand_name}({top2_distinct.raw_similarity:.3f})"
+                    f"high_similarity_rival:{top2_diff_drug.drug.brand_name}({top2_diff_drug.raw_similarity:.3f})"
                 )
-                if top2_distinct.drug.drug_id not in confusable_ids:
-                    confusable_ids.append(top2_distinct.drug.drug_id)
+                if top2_diff_drug.drug.drug_id not in confusable_ids:
+                    confusable_ids.append(top2_diff_drug.drug.drug_id)
 
             pair_phonetic = phonetic_similarity(
-                top1.drug.brand_name, top2_distinct.drug.brand_name
+                top1.drug.brand_name, top2_diff_drug.drug.brand_name
             )
             if (
                 pair_phonetic >= lasa_cfg.lasa_phonetic_threshold
-                and top2_distinct.raw_similarity
+                and top2_diff_drug.raw_similarity
                 >= self.settings.entity_resolution.ambiguous_threshold
             ):
                 reasons.append(
-                    f"sound_alike_collision:{top1.drug.brand_name}<->{top2_distinct.drug.brand_name}({pair_phonetic:.3f})"
+                    f"sound_alike_collision:{top1.drug.brand_name}<->{top2_diff_drug.drug.brand_name}({pair_phonetic:.3f})"
                 )
-                if top2_distinct.drug.drug_id not in confusable_ids:
-                    confusable_ids.append(top2_distinct.drug.drug_id)
+                if top2_diff_drug.drug.drug_id not in confusable_ids:
+                    confusable_ids.append(top2_diff_drug.drug.drug_id)
 
             s1 = extract_inn_stem(top1.drug.brand_name, self._stems) or extract_inn_stem(
                 top1.drug.generic_name or "", self._stems
             )
-            s2 = extract_inn_stem(top2_distinct.drug.brand_name, self._stems) or extract_inn_stem(
-                top2_distinct.drug.generic_name or "", self._stems
+            s2 = extract_inn_stem(top2_diff_drug.drug.brand_name, self._stems) or extract_inn_stem(
+                top2_diff_drug.drug.generic_name or "", self._stems
             )
             if (
                 s1
                 and s1 == s2
-                and top2_distinct.raw_similarity >= lasa_cfg.lasa_shared_stem_similarity_threshold
+                and top2_diff_drug.raw_similarity >= lasa_cfg.lasa_shared_stem_similarity_threshold
             ):
                 reasons.append(f"shared_inn_stem_collision:{s1}")
-                if top2_distinct.drug.drug_id not in confusable_ids:
-                    confusable_ids.append(top2_distinct.drug.drug_id)
+                if top2_diff_drug.drug.drug_id not in confusable_ids:
+                    confusable_ids.append(top2_diff_drug.drug.drug_id)
 
         # Rule 3: Query vs Top-1 shares an INN stem but isn't near-exact
         if (
@@ -845,12 +924,15 @@ class DrugEntityResolver:
             key=lambda item: (item.final_score, item.raw_similarity, item._field_priority()),
             reverse=True,
         )
-        filtered = [
+        all_above_floor = [
             c for c in adjusted_scored if c.final_score >= er_cfg.candidate_min_score
-        ][: er_cfg.max_candidates]
+        ]
+        filtered = all_above_floor[: er_cfg.max_candidates]
 
         top1 = adjusted_scored[0]
-        lasa = self.assess_lasa(raw_name, adjusted_scored[: er_cfg.max_candidates])
+        # Pass all candidates above candidate_min_score (not just [:max_candidates]) so
+        # duplicate manufacturer rows of top-1 never hide a distinct LASA rival at rank > 5.
+        lasa = self.assess_lasa(raw_name, all_above_floor or adjusted_scored[: er_cfg.max_candidates])
         downgrade_reasons: List[str] = []
 
         if top1.final_score < er_cfg.ambiguous_threshold:
@@ -865,10 +947,28 @@ class DrugEntityResolver:
 
         can_auto_match = True
 
-        # Guard A: Strength conflict
-        if er_cfg.block_auto_match_on_strength_conflict and top1.strength_status == "MISMATCH":
-            can_auto_match = False
-            downgrade_reasons.append("strength_conflict")
+        # Guard A: Strength conflict (including unverified '--' catalog strength when query
+        # specifies a strength that conflicts with known strengths of the same core drug)
+        if er_cfg.block_auto_match_on_strength_conflict:
+            if top1.strength_status == "MISMATCH":
+                can_auto_match = False
+                downgrade_reasons.append("strength_conflict")
+            elif top1.strength_status == "UNKNOWN" and parse_strength_values(raw_strength or ""):
+                q_num_m = _LEADING_NUM_RE.search((raw_strength or "").strip())
+                q_num_tok = q_num_m.group(1).replace(",", ".") if q_num_m else ""
+                brand_nums = {
+                    m.group(1).replace(",", ".")
+                    for m in _LEADING_NUM_RE.finditer(top1.drug.brand_name or "")
+                }
+                top1_core = normalize_drug_core_name(top1.drug.brand_name)
+                has_same_drug_mismatch = any(
+                    c.strength_status == "MISMATCH"
+                    and normalize_drug_core_name(c.drug.brand_name) == top1_core
+                    for c in all_above_floor[1:]
+                )
+                if has_same_drug_mismatch and (not q_num_tok or q_num_tok not in brand_nums):
+                    can_auto_match = False
+                    downgrade_reasons.append("unverified_strength_with_known_conflict")
 
         # Guard B: First character mismatch
         if not top1.breakdown.first_char_match:

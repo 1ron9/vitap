@@ -1,10 +1,10 @@
 {
   "best": {
-    "safety_objective": 0.985,
-    "false_auto_match_rate": 0.0,
-    "lasa_catch_rate": 1.0,
-    "valid_auto_match_recall": 1.0,
-    "overall_status_accuracy": 0.925,
+    "safety_objective": 0.3887,
+    "false_auto_match_rate": 0.2143,
+    "lasa_catch_rate": 0.8125,
+    "valid_auto_match_recall": 0.8333,
+    "overall_status_accuracy": 0.8,
     "params": {
       "match_threshold": 0.85,
       "ambiguous_threshold": 0.6,
@@ -16,11 +16,11 @@
   },
   "top_10": [
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -31,11 +31,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -46,11 +46,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -61,11 +61,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -76,11 +76,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -91,11 +91,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -106,11 +106,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -121,11 +121,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -136,11 +136,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,
@@ -151,11 +151,11 @@
       }
     },
     {
-      "safety_objective": 0.985,
-      "false_auto_match_rate": 0.0,
-      "lasa_catch_rate": 1.0,
-      "valid_auto_match_recall": 1.0,
-      "overall_status_accuracy": 0.925,
+      "safety_objective": 0.3887,
+      "false_auto_match_rate": 0.2143,
+      "lasa_catch_rate": 0.8125,
+      "valid_auto_match_recall": 0.8333,
+      "overall_status_accuracy": 0.8,
       "params": {
         "match_threshold": 0.85,
         "ambiguous_threshold": 0.6,

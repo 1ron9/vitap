@@ -7,6 +7,10 @@ import numpy as np
 
 from .preprocessing import load_image_array
 
+# Skip PaddleX's external model-host ping on import/init (prevents 10-15s startup delay
+# and offline "No available model hosting platforms detected" errors when models are cached).
+os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
 try:
     from paddleocr import PaddleOCR
 
@@ -28,6 +32,9 @@ DEFAULT_MOCK_LINES = [
 _PADDLE_CACHE: Dict[tuple, Any] = {}
 
 
+_LATIN_LANGS = {"vi", "en", "latin", "fr", "de", "es", "it", "pt", "nl", "sv", "pl", "ro", "id", "ms"}
+
+
 def _default_det_model() -> Optional[str]:
     val = os.getenv("OCR_DET_MODEL")
     if val is not None:
@@ -38,6 +45,26 @@ def _default_det_model() -> Optional[str]:
         return getattr(settings, "OCR_DET_MODEL", "PP-OCRv5_mobile_det")
     except Exception:
         return "PP-OCRv5_mobile_det"
+
+
+def _default_rec_model(lang: str) -> Optional[str]:
+    """Explicit recognition model paired with `OCR_DET_MODEL`.
+
+    In PaddleOCR 3.3+, specifying `text_detection_model_name` causes `lang` to be ignored;
+    if `text_recognition_model_name` is left None, PaddleOCR falls back to the 81 MB Chinese
+    `PP-OCRv5_server_rec` model instead of `latin_PP-OCRv5_mobile_rec`.
+    """
+    val = os.getenv("OCR_REC_MODEL")
+    if val is not None:
+        return val.strip() or None
+    if (lang or "").strip().lower() in _LATIN_LANGS:
+        try:
+            from app.core.config import settings
+
+            return getattr(settings, "OCR_REC_MODEL", "latin_PP-OCRv5_mobile_rec")
+        except Exception:
+            return "latin_PP-OCRv5_mobile_rec"
+    return None
 
 
 def _default_max_side() -> int:
@@ -76,6 +103,7 @@ class PrintedOCREngine:
         device: str = "cpu",
         use_mock: bool = False,
         det_model_name: Optional[str] = None,
+        rec_model_name: Optional[str] = None,
         max_side: Optional[int] = None,
         cpu_threads: Optional[int] = None,
         enable_mkldnn: Optional[bool] = None,
@@ -85,6 +113,11 @@ class PrintedOCREngine:
         self.use_mock = use_mock
         is_cpu = str(device).lower().startswith("cpu")
         self.det_model_name = det_model_name if det_model_name is not None else (_default_det_model() if is_cpu else None)
+        self.rec_model_name = (
+            rec_model_name
+            if rec_model_name is not None
+            else (_default_rec_model(lang) if self.det_model_name else None)
+        )
         self.max_side = max_side or _default_max_side()
         self.cpu_threads = cpu_threads or _default_cpu_threads()
         self.enable_mkldnn = _default_enable_mkldnn() if enable_mkldnn is None else enable_mkldnn
@@ -107,6 +140,8 @@ class PrintedOCREngine:
         fast_kwargs: Dict[str, Any] = dict(base_kwargs)
         if self.det_model_name:
             fast_kwargs["text_detection_model_name"] = self.det_model_name
+        if self.rec_model_name:
+            fast_kwargs["text_recognition_model_name"] = self.rec_model_name
         if self.max_side:
             fast_kwargs["text_det_limit_side_len"] = self.max_side
             fast_kwargs["text_det_limit_type"] = "max"
@@ -133,6 +168,7 @@ class PrintedOCREngine:
                 self.lang,
                 self.device,
                 self.det_model_name,
+                self.rec_model_name,
                 self.max_side,
                 self.cpu_threads,
                 self.enable_mkldnn,

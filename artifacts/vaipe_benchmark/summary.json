@@ -1,0 +1,59 @@
+{
+  "total_samples": 100,
+  "medication_detection": {
+    "total_gt_medications": 212,
+    "total_pred_medications": 212,
+    "aligned_medications": 212,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0
+  },
+  "five_field_exact_match": {
+    "strict": {
+      "drug_name": 0.934,
+      "strength": 0.9953,
+      "quantity": 1.0,
+      "unit": 1.0,
+      "instructions": 0.7075
+    },
+    "normalized": {
+      "drug_name": 0.9387,
+      "strength": 1.0,
+      "quantity": 1.0,
+      "unit": 1.0,
+      "instructions": 1.0
+    },
+    "all_5_fields_strict": 0.6368,
+    "all_5_fields_normalized": 0.9387
+  },
+  "text_error_rates": {
+    "cer_micro": 0.2152,
+    "cer_macro": 0.2185,
+    "wer_micro": 0.5769,
+    "wer_macro": 0.5795,
+    "cer_drug_names_macro": 0.0094,
+    "wer_drug_names_macro": 0.0555
+  },
+  "fallback": {
+    "fallback_count": 0,
+    "fallback_rate": 0.0,
+    "actual_mode_distribution": {
+      "printed": 100
+    },
+    "fallback_reason_breakdown": {},
+    "error_count": 0
+  },
+  "latency_ms": {
+    "mean": 1151.83,
+    "p50": 1012.75,
+    "p95": 1501.49,
+    "max": 9745.95
+  },
+  "entity_resolution_and_lasa": {
+    "evaluated_items": 212,
+    "matched": 186,
+    "ambiguous": 8,
+    "unresolved": 18,
+    "lasa_warnings": 43
+  }
+}

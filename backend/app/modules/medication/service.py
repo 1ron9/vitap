@@ -30,6 +30,7 @@ from app.workers.models import BackgroundJob
 from app.modules.medication.entity_resolver import (
     DrugCandidateRecord,
     DrugEntityResolver,
+    _split_parenthesized_segments,
 )
 from app.services.ocr.threshold_config import M2ThresholdSettings
 
@@ -138,25 +139,35 @@ class MedicationOcrService:
             return []
         core = normalize_drug_core_name(query_name)
         search_term = core or cleaned
+        extra_terms = [
+            t
+            for seg in _split_parenthesized_segments(query_name)
+            for t in (normalize_drug_core_name(seg),)
+            if t and t != search_term
+        ]
+        all_terms = [search_term, *extra_terms]
         min_sim = _M2_SETTINGS.entity_resolution.pg_trgm_min_similarity
 
         dialect = db.bind.dialect.name if db.bind is not None else ""
         if dialect == "postgresql":
-            sim_brand = func.similarity(
-                func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), search_term
-            )
-            sim_generic = func.similarity(func.coalesce(Drugs.generic_name, ""), search_term)
-            best_sim = func.greatest(sim_brand, sim_generic)
+            sim_exprs = []
+            pg_filters = []
+            for term in all_terms:
+                sb = func.similarity(
+                    func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), term
+                )
+                sg = func.similarity(func.coalesce(Drugs.generic_name, ""), term)
+                sim_exprs.extend([sb, sg])
+                pg_filters.extend([
+                    sb >= min_sim,
+                    sg >= min_sim,
+                    Drugs.brand_name.ilike(f"%{term}%"),
+                    Drugs.generic_name.ilike(f"%{term}%"),
+                ])
+            best_sim = func.greatest(*sim_exprs) if len(sim_exprs) > 1 else sim_exprs[0]
             return (
                 db.query(Drugs)
-                .filter(
-                    or_(
-                        sim_brand >= min_sim,
-                        sim_generic >= min_sim,
-                        Drugs.brand_name.ilike(f"%{search_term}%"),
-                        Drugs.generic_name.ilike(f"%{search_term}%"),
-                    )
-                )
+                .filter(or_(*pg_filters))
                 .order_by(best_sim.desc(), Drugs.brand_name.asc())
                 .limit(30)
                 .all()
@@ -166,16 +177,23 @@ class MedicationOcrService:
         results: List[Drugs] = []
         seen_ids = set()
 
-        tokens = [t for t in search_term.replace("-", " ").replace(".", " ").split() if len(t) >= 2]
-        primary_tok = tokens[0] if tokens else search_term
-        tier1_filters = [
-            Drugs.normalized_brand_name.ilike(f"{search_term}%"),
-            Drugs.brand_name.ilike(f"{search_term}%"),
-            Drugs.generic_name.ilike(f"{search_term}%"),
-            Drugs.normalized_brand_name.ilike(f"%{search_term}%"),
-            Drugs.brand_name.ilike(f"%{search_term}%"),
-            Drugs.generic_name.ilike(f"%{search_term}%"),
+        tokens = [
+            t
+            for term in all_terms
+            for t in term.replace("-", " ").replace(".", " ").split()
+            if len(t) >= 2
         ]
+        primary_tok = tokens[0] if tokens else search_term
+        tier1_filters = []
+        for term in all_terms:
+            tier1_filters.extend([
+                Drugs.normalized_brand_name.ilike(f"{term}%"),
+                Drugs.brand_name.ilike(f"{term}%"),
+                Drugs.generic_name.ilike(f"{term}%"),
+                Drugs.normalized_brand_name.ilike(f"%{term}%"),
+                Drugs.brand_name.ilike(f"%{term}%"),
+                Drugs.generic_name.ilike(f"%{term}%"),
+            ])
         if cleaned != search_term:
             tier1_filters.extend([
                 Drugs.brand_name.ilike(f"%{cleaned}%"),

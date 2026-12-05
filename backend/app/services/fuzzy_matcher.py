@@ -45,8 +45,10 @@ LEADING_ITEM_INDEX_RE = re.compile(r"^\s*\d+\s*[\)\.\-:]\s*")
 NON_WORD_RE = re.compile(r"[^\w\s]")
 MULTI_SPACE_RE = re.compile(r"\s+")
 STRENGTH_PUNCT_RE = re.compile(r"[\+\/,;\-]+")
+PACK_COUNT_RE = re.compile(r"\b\d+\s*['’]\s*s\b", flags=re.IGNORECASE)
 DOSAGE_FORM_NOISE_RE = re.compile(
-    r"\b(vien nen|vien nang|vien bao phim|vien sui|ong tiem|goi bot|chai|lo|tuyp|hop|vien)\b",
+    r"\b(vien nen|vien nang|vien bao phim|vien sui|ong tiem|goi bot|chai|lo|tuyp|hop|vien|"
+    r"tablets|tablet|tabs|tab|capsules|capsule|caps|cap)\b",
     flags=re.IGNORECASE,
 )
 STRENGTH_TOKEN_RE = re.compile(
@@ -121,6 +123,7 @@ def normalize_drug_core_name(text: str) -> str:
     if not text:
         return ""
     step1 = LEADING_ITEM_INDEX_RE.sub("", text)
+    step1 = PACK_COUNT_RE.sub(" ", step1)
     step2 = strip_strength_from_name(step1)
     step3 = strip_vietnamese_diacritics(step2).lower()
     step3 = NON_WORD_RE.sub(" ", step3)

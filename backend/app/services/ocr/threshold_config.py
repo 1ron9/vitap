@@ -219,9 +219,14 @@ class M2ThresholdSettings(BaseModel):
         elif os.getenv("VITAP_M2_THRESHOLD_CONFIG"):
             resolved_path = Path(os.environ["VITAP_M2_THRESHOLD_CONFIG"])
         else:
-            candidate = Path("config/ocr_lasa_thresholds.json")
-            if candidate.exists():
-                resolved_path = candidate
+            repo_root = Path(__file__).resolve().parents[4]
+            for candidate in (
+                Path("config/ocr_lasa_thresholds.json"),
+                repo_root / "config" / "ocr_lasa_thresholds.json",
+            ):
+                if candidate.exists():
+                    resolved_path = candidate
+                    break
 
         settings = (
             cls.from_json_file(resolved_path)

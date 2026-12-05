@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     OCR_PADDLE_DEVICE: str = "cpu"
     OCR_MAX_SIDE: int = int(os.getenv("OCR_MAX_SIDE", "1280"))
     OCR_DET_MODEL: str = os.getenv("OCR_DET_MODEL", "PP-OCRv5_mobile_det")
+    OCR_REC_MODEL: str = os.getenv("OCR_REC_MODEL", "latin_PP-OCRv5_mobile_rec")
     OCR_CPU_THREADS: int = int(os.getenv("OCR_CPU_THREADS", str(max(4, min(8, os.cpu_count() or 4)))))
     OCR_ENABLE_MKLDNN: bool = os.getenv("OCR_ENABLE_MKLDNN", "True").lower() in {"1", "true", "yes", "on"}
     OCR_TIMEOUT_SECONDS: float = 180.0

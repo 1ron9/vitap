@@ -144,6 +144,40 @@ def _box_center_y(box: Sequence[float]) -> float:
     return (float(box[1]) + float(box[3])) / 2.0
 
 
+def _box_height(box: Sequence[float]) -> float:
+    return max(1.0, float(box[3]) - float(box[1]))
+
+
+def _sort_boxes_reading_order(boxes: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Sort bounding boxes top-to-bottom into horizontal lines, then left-to-right by x1.
+
+    Avoids fixed `round(y1 / 20)` bucket-boundary tearing when two boxes on the same printed
+    line differ by a few pixels (e.g. y1=867 vs y1=870).
+    """
+    if len(boxes) <= 1:
+        return list(boxes)
+    by_cy = sorted(boxes, key=lambda it: (_box_center_y(it["box"]), float(it["box"][0])))
+    lines: List[List[Dict[str, Any]]] = []
+    for item in by_cy:
+        cy = _box_center_y(item["box"])
+        h = _box_height(item["box"])
+        if not lines:
+            lines.append([item])
+            continue
+        cur_line = lines[-1]
+        line_cy = sum(_box_center_y(x["box"]) for x in cur_line) / len(cur_line)
+        line_h = sum(_box_height(x["box"]) for x in cur_line) / len(cur_line)
+        tol = max(14.0, 0.5 * max(h, line_h))
+        if abs(cy - line_cy) <= tol:
+            cur_line.append(item)
+        else:
+            lines.append([item])
+    ordered: List[Dict[str, Any]] = []
+    for ln in lines:
+        ordered.extend(sorted(ln, key=lambda it: float(it["box"][0])))
+    return ordered
+
+
 def _split_vaipe_drugname_and_strength(raw_text: str) -> Tuple[str, str]:
     """Split VAIPE `drugname` label into (drug_name, strength).
 
@@ -170,6 +204,9 @@ def _split_vaipe_drugname_and_strength(raw_text: str) -> Tuple[str, str]:
     name_without_strength = strip_strength_from_name(cleaned)
     # Preserve hyphenated product codes like 'NOVOXIM-500' when '500' has no unit
     name_preserved = STRENGTH_EXTRACT_RE.sub(" ", cleaned)
+    name_preserved = re.sub(r"\(\s+", "(", name_preserved)
+    name_preserved = re.sub(r"\s+\)", ")", name_preserved)
+    name_preserved = re.sub(r"\(\s*\)", "", name_preserved)
     name_preserved = re.sub(r"\s+", " ", name_preserved).strip(" ,;:+/-")
     drug_name = name_preserved or name_without_strength or cleaned
     return drug_name, strength_str
@@ -225,17 +262,30 @@ def parse_vaipe_ground_truth(
     qty_boxes = [it for it in items if it.get("label") == "quantity"]
     usage_boxes = [it for it in items if it.get("label") == "usage"]
 
-    # Match each quantity box to its closest drug row by Y-center
+    # Match each quantity box to the drug row band [row_top, next_row_top).
+    # In VAIPE prescriptions, `quantity` sits either on the right of the `drugname` line
+    # or on the line immediately below `drugname` (left-aligned next to `usage`).
     qty_by_drug_idx: Dict[int, Dict[str, Any]] = {}
     for qb in qty_boxes:
         if not drug_boxes:
             break
         qcy = _box_center_y(qb["box"])
-        best_idx = min(
-            range(len(drug_boxes)),
-            key=lambda i: abs(_box_center_y(drug_boxes[i]["box"]) - qcy),
-        )
-        # Keep the closer one if multiple quantity boxes compete
+        best_idx: Optional[int] = None
+        for i, db in enumerate(drug_boxes):
+            row_top = float(db["box"][1]) - 12.0
+            next_row_top = (
+                float(drug_boxes[i + 1]["box"][1]) - 12.0
+                if i + 1 < len(drug_boxes)
+                else float("inf")
+            )
+            if row_top <= qcy < next_row_top:
+                best_idx = i
+                break
+        if best_idx is None:
+            best_idx = min(
+                range(len(drug_boxes)),
+                key=lambda i: abs(_box_center_y(drug_boxes[i]["box"]) - qcy),
+            )
         if best_idx not in qty_by_drug_idx or abs(
             _box_center_y(drug_boxes[best_idx]["box"]) - qcy
         ) < abs(
@@ -270,11 +320,8 @@ def parse_vaipe_ground_truth(
         qb = qty_by_drug_idx.get(idx)
         qty, unit = _parse_vaipe_quantity_and_unit(str(qb["text"]) if qb else "")
 
-        # Sort usage fragments left-to-right by x1 (and top-to-bottom if multi-line)
-        ubs = sorted(
-            usage_by_drug_idx.get(idx, []),
-            key=lambda it: (round(float(it["box"][1]) / 20.0), float(it["box"][0])),
-        )
+        # Sort usage fragments into horizontal lines and left-to-right by x1
+        ubs = _sort_boxes_reading_order(usage_by_drug_idx.get(idx, []))
         instructions = ", ".join(str(u["text"]).strip() for u in ubs if u.get("text"))
 
         medications.append(
@@ -404,13 +451,34 @@ def _field_exact_match(
         p_norm = _norm_field_text(pred_s, strip_diacritics=cfg.normalize_diacritics_for_relaxed)
         if g_norm == p_norm:
             return True
-        return normalize_drug_core_name(gt_s) == normalize_drug_core_name(pred_s)
+        g_core = normalize_drug_core_name(gt_s)
+        p_core = normalize_drug_core_name(pred_s)
+        if g_core == p_core:
+            return True
+        # Relaxed mode treats missing space before a trailing strength/code digit ('KAVASDIN5' vs 'KAVASDIN 5') as equivalent
+        return re.sub(r"([a-z])(\d)", r"\1 \2", g_core) == re.sub(r"([a-z])(\d)", r"\1 \2", p_core)
+
+    if field_name == "instructions":
+        # Normalized mode compares the dosing schedule only. VAIPE labels the administration
+        # note ('Ghi chú Uống sau khi ăn:') as `other` for most rows but keeps it inside `usage`
+        # for a few ('Uống trước khi ăn: Sáng 1 Viên'), so a leading '<note>:' is ignored on both
+        # sides. Strict mode above still requires the full text.
+        gt_s = _strip_instruction_note_prefix(gt_s)
+        pred_s = _strip_instruction_note_prefix(pred_s)
 
     return _norm_field_text(
         gt_s, strip_diacritics=cfg.normalize_diacritics_for_relaxed
     ) == _norm_field_text(
         pred_s, strip_diacritics=cfg.normalize_diacritics_for_relaxed
     )
+
+
+_INSTRUCTION_NOTE_PREFIX_RE = re.compile(r"^\s*[^:\d]{1,48}:\s*(?=\S)")
+
+
+def _strip_instruction_note_prefix(text: str) -> str:
+    """Drop a leading digit-free '<note>:' prefix ('Uống sau khi ăn: Sáng 1 Viên' -> 'Sáng 1 Viên')."""
+    return _INSTRUCTION_NOTE_PREFIX_RE.sub("", text or "", count=1)
 
 
 def align_medications(
@@ -882,6 +950,53 @@ def run_ocr_with_fallback_tracking(
         latency_ms=latency_ms,
         avg_confidence=avg_conf,
         error=error_msg,
+    )
+
+
+def reparse_prediction_from_raw_text(pred: OcrPredictionRecord) -> OcrPredictionRecord:
+    """Re-run the current printed-OCR parser on a saved prediction's `raw_text`.
+
+    `raw_text` of a `printed` prediction is exactly the newline-joined PaddleOCR lines that
+    were fed into `parse_ocr_lines_to_prescription`, so parser fixes can be re-evaluated
+    offline without re-running OCR. Per-line confidences are not persisted, therefore each
+    line reuses the record's `avg_confidence`. Non-printed records are returned unchanged.
+    """
+    if pred.actual_mode != "printed" or not pred.raw_text:
+        return pred
+    try:
+        from backend.app.services.ocr.extraction import parse_ocr_lines_to_prescription  # type: ignore
+    except ImportError:
+        from app.services.ocr.extraction import parse_ocr_lines_to_prescription  # type: ignore
+
+    line_conf = float(pred.avg_confidence or 1.0)
+    lines = [
+        {"text": ln, "confidence": line_conf}
+        for ln in pred.raw_text.split("\n")
+        if ln.strip()
+    ]
+    presc = parse_ocr_lines_to_prescription(lines)
+    meds = [
+        MedicationFields(
+            drug_name=str(m.drug_name or ""),
+            strength=str(m.strength or ""),
+            quantity=m.quantity,
+            unit=str(m.unit or ""),
+            instructions=str(m.instructions or ""),
+            confidence=float(m.confidence),
+        )
+        for m in presc.medications
+    ]
+    return OcrPredictionRecord(
+        sample_id=pred.sample_id,
+        raw_text=pred.raw_text,
+        medications=meds,
+        requested_mode=pred.requested_mode,
+        actual_mode=pred.actual_mode,
+        fallback_triggered=pred.fallback_triggered,
+        fallback_reason=pred.fallback_reason,
+        latency_ms=pred.latency_ms,
+        avg_confidence=pred.avg_confidence,
+        error=pred.error,
     )
 
 
