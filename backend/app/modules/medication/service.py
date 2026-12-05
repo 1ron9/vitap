@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException
 
 from app.core.config import settings
 from app.integrations.storage import LocalPrivateStorage
+from app.modules.medication.prescriptions import owned_prescription
 from app.modules.auth.models import GuestSession, User
 from app.modules.auth.router import AuthError, Principal
 from app.modules.medication.models import Drugs, OcrJobItems, OcrJobs, PrescriptionItems, Prescriptions
@@ -413,17 +414,7 @@ class MedicationOcrService:
         if not job:
             raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ OCR")
 
-        prescription = db.query(Prescriptions).filter(Prescriptions.id == job.prescription_id).first()
-        if not prescription:
-            raise HTTPException(status_code=404, detail="Không tìm thấy đơn thuốc tương ứng")
-
-        # Check ownership: User or Guest must match
-        is_user = (principal.kind.upper() == "USER")
-        is_guest = (principal.kind.upper() == "GUEST")
-        if is_user and prescription.user_id != principal.id:
-            raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ OCR")
-        if is_guest and prescription.guest_session_id != principal.id:
-            raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ OCR")
+        owned_prescription(db, principal, job.prescription_id)
 
         items = db.query(OcrJobItems).filter(OcrJobItems.ocr_job_id == job.id).order_by(OcrJobItems.item_order).all()
 
@@ -454,16 +445,9 @@ class MedicationOcrService:
         job = db.get(OcrJobs, job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ OCR")
-        prescription = db.get(Prescriptions, job.prescription_id)
-        if prescription is None:
-            raise HTTPException(status_code=404, detail="Không tìm thấy đơn thuốc")
+        prescription = owned_prescription(db, principal, job.prescription_id, lock=True)
         kind = principal.kind.upper()
-        owned = (kind == "USER" and prescription.user_id == principal.id) or (
-            kind == "GUEST" and prescription.guest_session_id == principal.id
-        )
-        if not owned:
-            raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ OCR")
-        if job.status != "COMPLETED":
+        if job.status != "COMPLETED" or prescription.status != "PENDING_REVIEW":
             raise HTTPException(status_code=409, detail="Tác vụ OCR chưa hoàn tất")
         if kind == "USER":
             self.verify_ocr_consent(principal, db)
