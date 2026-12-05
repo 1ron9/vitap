@@ -18,7 +18,10 @@ _FIRST_PERSON = re.compile(r"\b(toi|minh|em|con toi|bo toi|me toi|cua toi|cua mi
 _DRUG_WORDS = re.compile(r"\b(thuoc|lieu|vien|uong|tiem|tac dung phu|di ung|chong chi dinh|ke don|don thuoc|dung chung|ket hop)\b")
 _VITAL_WORDS = re.compile(r"\b(huyet ap|nhip tim|nhiet do|sot|can nang|bmi|spo2|oxy|chi so|suc khoe)\b")
 _CONDITION_WORDS = re.compile(r"\b(benh|tieu duong|tang huyet|tim mach|mo mau|gout|hen|viem|ung thu|mang thai|thai ky|chan doan|trieu chung|ket qua|xet nghiem|a1c|duong huyet)\b")
-_INTERACTION_WORDS = re.compile(r"\b(uong chung|dung chung|ket hop|cung luc|cung voi|uong them|dung them|tuong tac|dong thoi)\b")
+_INTERACTION_WORDS = re.compile(
+    r"\b(uong chung|dung chung|ket hop|cung luc|cung voi|uong them|dung them|tuong tac|dong thoi"
+    r"|interactions?|interact(?:s)? with|take together|mix medications)\b"
+)
 
 VITAL_LABEL = {
     "BLOOD_PRESSURE": "Huyết áp",

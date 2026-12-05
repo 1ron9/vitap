@@ -60,6 +60,7 @@ class DrugInteractions(Base):
     mechanism = Column(Text)
     recommendation = Column(Text)
     evidence_level = Column(String(50))
+    evidence_locator = Column(Text)
     source_id = Column(Uuid, ForeignKey("drug_sources.id"))
     created_at = Column(DateTime(timezone=True), server_default=text('now()'))
     __table_args__ = (UniqueConstraint("ingredient_a_id", "ingredient_b_id"), CheckConstraint("ingredient_a_id < ingredient_b_id", name="chk_ingredient_canonical_order"),)

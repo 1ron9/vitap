@@ -12,7 +12,8 @@ class AiAssistantSettings(BaseSettings):
 
     # --- Hạ tầng ---
     database_url: str | None = None  # chỉ dùng cho CLI nạp dữ liệu, dạng postgresql+asyncpg://...
-    ollama_base_url: str = "http://127.0.0.1:11434"  # Ollama cục bộ chỉ phục vụ nomic-embed-text-v2-moe
+    ollama_base_url: str | None = "http://127.0.0.1:11434"  # Ollama cục bộ phục vụ nomic-embed-text-v2-moe
+    use_mock_ai: bool = True
 
     # --- Embedding (§4.2) ---
     embedding_model: str = "nomic-embed-text-v2-moe"
@@ -40,7 +41,10 @@ class AiAssistantSettings(BaseSettings):
     gemini_api_key_fallback: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GEMINI_API_KEY_FALL_BACK", "GEMINI_API_KEY_FALLBACK")
     )
-    primary_llm_model: str = "gemini-3.1-flash-lite"
+    primary_llm_model: str = Field(
+        default="gemini-3.1-flash-lite",
+        validation_alias=AliasChoices("GEMINI_MODEL", "PRIMARY_LLM_MODEL"),
+    )
     primary_llm_timeout_s: float = 15.0
     fallback_llm_base_url: str | None = Field(
         default=None,
@@ -52,11 +56,12 @@ class AiAssistantSettings(BaseSettings):
     )
     fallback_llm_model: str = "llama-3.3-70b-versatile"
     fallback_llm_timeout_s: float = 20.0
+    kaggle_medgemma_ngrok_url: str | None = None
     llm_temperature: float = 0.1
 
     # --- API / an toàn ---
     max_message_chars: int = 2000
-    rate_limit_per_minute: int = 5
+    rate_limit_per_minute: int = 15
     history_turns: int = 6
     max_selected_drugs: int = 10
     max_drug_candidates: int = 12

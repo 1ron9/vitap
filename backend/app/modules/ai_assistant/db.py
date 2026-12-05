@@ -1,32 +1,31 @@
 """Database layer & M1/M2/Auth DB-backed providers for Module 3 (AI Personal Health Assistant).
 
-Synchronized with the latest database schema in `1ron9/vitap` (branch `codex/m1-phase-a`,
-migrations `20261109_schema_v2.py`, `20261111_dev_v3_1.py`, and `20261117_m1_phase_a.py`).
-
-Compatibility:
-- Preserves `Base(DeclarativeBase)` so existing `from .db import Base` imports in `models.py`
-  continue to work without modification.
-- Provides async SQLAlchemy engine/session helpers (`get_async_session`, `async_session_scope`)
-  and DB-backed implementations of the M3 integration Protocols (`DbHealthContextProvider`,
-  `DbDrugEntityResolver`, `DbDrugDirectory`, `DbInteractionChecker`, `DbConsentChecker`)
-  so the M3 chatbot can read/write directly against the VitaP PostgreSQL database.
+Synchronized with the latest database schema in `1ron9/vitap`, supporting both:
+- FastAPI lifespan & per-request sessions (`ai_database_lifespan`, `get_async_session(request)`)
+- Standalone async helpers (`init_db`, `async_session_scope`) and DB-backed integration
+  implementations (`DbHealthContextProvider`, `DbDrugEntityResolver`, `DbDrugDirectory`,
+  `DbInteractionChecker`, `DbConsentChecker`).
 """
 from __future__ import annotations
 
 import logging
-import os
 import unicodedata
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from itertools import combinations
-from typing import Any, AsyncIterator, Callable, Mapping, Sequence
+from typing import Any, AsyncIterator, Sequence
 from uuid import UUID
 
+from fastapi import FastAPI, Request
 from sqlalchemy import text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+
+from app.core.database import get_database_url
+
+from .errors import dependency_unavailable
 
 try:
     # Layout in demo-hybrid-rag-vibe-code (`app/modules/ai_assistant/db.py`)
@@ -79,46 +78,41 @@ class Base(DeclarativeBase):
     """Base ORM class for Module 3 tables (`chat_sessions`, `chat_messages`, etc.)."""
 
 
-def build_async_database_url(
-    database_url: str | None = None,
-    *,
-    env: Mapping[str, str] | None = None,
-) -> URL:
-    """Resolve an async SQLAlchemy URL (`postgresql+asyncpg://...` or `sqlite+aiosqlite://...`).
-
-    Priority matches `1ron9/vitap/backend/app/core/database.py`:
-    1. Explicit `database_url` argument
-    2. Individual `POSTGRES_*` environment variables (handles special characters in password)
-    3. `DATABASE_URL` environment variable
-    """
-    source_env = os.environ if env is None else env
-
-    if database_url:
-        parsed = make_url(database_url)
-    elif source_env.get("POSTGRES_HOST"):
-        return URL.create(
-            "postgresql+asyncpg",
-            username=source_env.get("POSTGRES_USER", "postgres"),
-            password=source_env.get("POSTGRES_PASSWORD", ""),
-            host=source_env["POSTGRES_HOST"],
-            port=int(source_env.get("POSTGRES_PORT", "5432")),
-            database=source_env.get("POSTGRES_DB", "vitap"),
-        )
-    elif source_env.get("DATABASE_URL"):
-        parsed = make_url(source_env["DATABASE_URL"])
-    else:
-        raise RuntimeError("Database configuration missing: set DATABASE_URL or POSTGRES_HOST.")
-
-    driver = parsed.drivername
-    if driver in ("postgresql", "postgres", "postgresql+psycopg2", "postgresql+psycopg"):
-        return parsed.set(drivername="postgresql+asyncpg")
-    if driver == "sqlite":
-        return parsed.set(drivername="sqlite+aiosqlite")
-    return parsed
+def build_async_database_url(database_url: str | None = None) -> URL:
+    """Resolve an async SQLAlchemy URL (`postgresql+asyncpg://...` or `sqlite+aiosqlite://...`)."""
+    url = make_url(database_url) if database_url else get_database_url()
+    if url.get_backend_name() == "postgresql":
+        return url.set(drivername="postgresql+asyncpg")
+    if url.get_backend_name() == "sqlite":
+        return url.set(drivername="sqlite+aiosqlite")
+    return url
 
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+
+
+@asynccontextmanager
+async def ai_database_lifespan(app: FastAPI):
+    """FastAPI lifespan managing the shared M3 async PostgreSQL engine."""
+    url = build_async_database_url()
+    app.state.ai_sessions = None
+    if url.get_backend_name() != "postgresql":
+        yield
+        return
+
+    engine = create_async_engine(
+        url,
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args={"timeout": 5, "server_settings": {"statement_timeout": "5000"}},
+    )
+    app.state.ai_sessions = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield
+    finally:
+        app.state.ai_sessions = None
+        await engine.dispose()
 
 
 def init_db(
@@ -170,9 +164,11 @@ async def dispose_db() -> None:
     _session_factory = None
 
 
-async def get_async_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency yielding an `AsyncSession` per request."""
-    factory = get_session_factory()
+async def get_async_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency yielding an `AsyncSession` per request from app lifespan state."""
+    factory: async_sessionmaker[AsyncSession] | None = getattr(request.app.state, "ai_sessions", None)
+    if factory is None:
+        raise dependency_unavailable("Trợ lý AI cần cơ sở dữ liệu PostgreSQL")
     async with factory() as session:
         yield session
 
@@ -838,6 +834,7 @@ __all__ = [
     "DbDrugEntityResolver",
     "DbHealthContextProvider",
     "DbInteractionChecker",
+    "ai_database_lifespan",
     "async_session_scope",
     "build_async_database_url",
     "check_db_health",

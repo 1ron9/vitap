@@ -1,6 +1,7 @@
 """Hybrid Chunking 2 tầng (thiết kế §4.1): MarkdownHeader → SemanticChunker (>400 token) → chặn trần 500 token → gắn header ngữ cảnh."""
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass, field
 from datetime import date
@@ -14,6 +15,7 @@ HARD_CAP_TOKENS = 500
 RECURSIVE_CHUNK_SIZE = 450
 RECURSIVE_OVERLAP = 50
 HEADER_SEP = "\nNội dung: "
+logger = logging.getLogger(__name__)
 
 
 def estimate_tokens(text: str) -> int:
@@ -79,11 +81,14 @@ class HybridChunker:
         )
         self._semantic = None
         if semantic_embeddings is not None:
-            from langchain_experimental.text_splitter import SemanticChunker  # import trễ
-
-            self._semantic = SemanticChunker(
-                semantic_embeddings, breakpoint_threshold_type="percentile", breakpoint_threshold_amount=85
-            )
+            try:
+                from langchain_experimental.text_splitter import SemanticChunker
+            except ImportError:
+                logger.info("Semantic chunker unavailable; using Markdown and size-based splitting")
+            else:
+                self._semantic = SemanticChunker(
+                    semantic_embeddings, breakpoint_threshold_type="percentile", breakpoint_threshold_amount=85
+                )
 
     def split_body(self, content: str) -> list[tuple[str, list[str]]]:
         """Trả về [(đoạn, heading_path)]. Chưa gắn header ngữ cảnh."""

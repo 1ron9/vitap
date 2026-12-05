@@ -30,7 +30,7 @@ class RetrievalResult:
 class KnowledgeRetriever:
     def __init__(
         self,
-        embeddings: EmbeddingsPort,
+        embeddings: EmbeddingsPort | None,
         repo: KnowledgeRepository,
         reranker: RerankerPort | None,
         settings: AiAssistantSettings,
@@ -39,18 +39,17 @@ class KnowledgeRetriever:
 
     async def retrieve(self, session: AsyncSession, query: str) -> RetrievalResult:
         # 1) Embedding + hybrid; nếu embedding lỗi → chỉ tìm từ khóa (không làm sập luồng chat)
-        embed_failed = False
         qvec = None
-        try:
-            qvec = await self.embeddings.aembed_query(query)
-        except Exception as exc:  # noqa: BLE001 - lỗi Ollama/mạng
-            if isinstance(exc, asyncio.CancelledError):
-                raise
-            logger.warning("Embedding failed (%s) → lexical only", type(exc).__name__)
-            embed_failed = True
+        if self.embeddings is not None:
+            try:
+                qvec = await self.embeddings.aembed_query(query)
+            except Exception as exc:  # noqa: BLE001 - lỗi Ollama/mạng
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+                logger.warning("Embedding failed (%s) → lexical only", type(exc).__name__)
         # SAVEPOINT: lỗi SQL ở bước truy xuất không làm hỏng transaction chứa tin nhắn của request.
         async with session.begin_nested():
-            if embed_failed:
+            if qvec is None:
                 candidates = await self.repo.lexical_search(session, query)
             else:
                 candidates = await self.repo.hybrid_search(session, query, qvec)
@@ -58,7 +57,7 @@ class KnowledgeRetriever:
             return RetrievalResult(mode="NONE")
 
         # 2) Rerank; lỗi/timeout → lấy Top-K từ RRF nhưng vẫn lọc bằng điểm gốc
-        if self.reranker is not None and not embed_failed:
+        if self.reranker is not None and qvec is not None:
             try:
                 scores = await asyncio.wait_for(
                     self.reranker.score(query, [c.content for c in candidates]), timeout=self.s.reranker_timeout_s + 0.5
@@ -70,7 +69,7 @@ class KnowledgeRetriever:
             except (RerankerUnavailable, asyncio.TimeoutError):
                 logger.warning("Reranker down/timeout → RRF fallback")
 
-        mode = "LEXICAL_ONLY" if embed_failed else "RRF_FALLBACK"
+        mode = "LEXICAL_ONLY" if qvec is None else "RRF_FALLBACK"
         kept = [
             c
             for c in candidates

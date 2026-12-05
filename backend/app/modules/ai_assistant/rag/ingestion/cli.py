@@ -21,10 +21,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ...config import AiAssistantSettings, get_settings
+from ...db import build_async_database_url
 from ..embeddings.ollama_nomic import EmbeddingsPort, NomicOllamaEmbeddingAdapter
 from ...repositories.knowledge_repo import to_pgvector_literal
 from .adapters import FORMATS, read_records
 from .chunker import Chunk, CorpusRecord, HybridChunker
+from .validation import CorpusDocument, validate_corpus
 
 logger = logging.getLogger("m3.ingestion")
 
@@ -164,7 +166,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--min-chunk-tokens", type=int, default=0, help="Gộp các mục ngắn hơn ngưỡng này (khuyến nghị 80 cho MedlinePlus)")
     p.add_argument("--batch-size", type=int, default=64, help="Số chunk embed mỗi lần gọi Ollama")
     p.add_argument("--skip-existing", action="store_true", help="Bỏ qua tài liệu đã có (source_name + external_id)")
-    p.add_argument("--dry-run", action="store_true", help="Chỉ chunk và thống kê, không embed, không ghi DB")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Chỉ chunk và thống kê, không embed, không ghi DB")
+    mode.add_argument("--validate-only", action="store_true", help="Kiểm tra một tệp JSONL và in SHA-256")
     p.add_argument("--limit", type=int, default=None, help="Chỉ xử lý N tài liệu đầu (để thử)")
     p.add_argument("--database-url", default=None, help="postgresql+asyncpg://… (mặc định lấy DATABASE_URL)")
     p.add_argument("--no-semantic", action="store_true", help="Bỏ tầng SemanticChunker (chỉ header + hard cap)")
@@ -172,13 +176,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 async def _amain(args: argparse.Namespace, settings: AiAssistantSettings) -> int:
-    url = args.database_url or settings.database_url
-    if not url and not args.dry_run:
-        print("Thiếu --database-url hoặc biến môi trường DATABASE_URL", file=sys.stderr)
-        return 2
-    embeddings = NomicOllamaEmbeddingAdapter(settings.ollama_base_url, settings.embedding_model)
+    engine = None
+    embeddings = None
+    if not args.dry_run:
+        url = build_async_database_url(args.database_url or settings.database_url)
+        if url.get_backend_name() != "postgresql" or not settings.ollama_base_url:
+            print("Cần cấu hình PostgreSQL và OLLAMA_BASE_URL để nạp corpus.", file=sys.stderr)
+            return 2
+        embeddings = NomicOllamaEmbeddingAdapter(settings.ollama_base_url, settings.embedding_model)
+        engine = create_async_engine(url)
     chunker = HybridChunker(None if args.no_semantic else embeddings, min_chunk_tokens=args.min_chunk_tokens)
-    engine = create_async_engine(url) if url else None
     report = IngestReport()
     try:
         for path in args.input:
@@ -198,7 +205,14 @@ async def _amain(args: argparse.Namespace, settings: AiAssistantSettings) -> int
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    return asyncio.run(_amain(build_parser().parse_args(argv), get_settings()))
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.validate_only:
+        if len(args.input) != 1:
+            parser.error("--validate-only requires one input path")
+        print(json.dumps(validate_corpus(args.input[0])))
+        return 0
+    return asyncio.run(_amain(args, get_settings()))
 
 
 if __name__ == "__main__":

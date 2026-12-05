@@ -1,5 +1,5 @@
 """7 endpoint của Module 3 (VitaP_API_Docs.md §9). Điểm nối với Auth/DB do app chính truyền vào."""
-from typing import Annotated, Awaitable, Callable
+from typing import Annotated, AsyncIterator, Awaitable, Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
@@ -29,7 +29,7 @@ from .services.explain_service import ExplainService
 def create_ai_assistant_router(
     *,
     get_principal: Callable[..., Principal | Awaitable[Principal]],
-    get_db_session: Callable[..., AsyncSession],
+    get_db_session: Callable[..., AsyncIterator[AsyncSession] | Awaitable[AsyncSession] | AsyncSession],
     container: AiAssistantContainer,
     prefix: str = "/api/v1/ai",
 ) -> APIRouter:
@@ -59,7 +59,6 @@ def create_ai_assistant_router(
     User = Annotated[Principal, Depends(ai_user)]
     Db = Annotated[AsyncSession, Depends(get_db_session)]
     chat_limited = Depends(_limit("chat_limiter"))
-    explain_limited = Depends(_limit("explain_limiter"))
 
     def svc(db: AsyncSession) -> ChatService:
         return ChatService(db, container)
@@ -89,9 +88,12 @@ def create_ai_assistant_router(
         await svc(db).delete_session(principal, session_id)
         return Response(status_code=204)
 
-    @router.post("/explain/interaction", response_model=ExplainInteractionOut)
-    async def explain_interaction(body: ExplainInteractionRequest, db: Db, principal: Principal = explain_limited):
-        return await ExplainService(db, container).explain(principal, body)
+    if container.interactions is not None:
+        explain_limited = Depends(_limit("explain_limiter"))
+
+        @router.post("/explain/interaction", response_model=ExplainInteractionOut)
+        async def explain_interaction(body: ExplainInteractionRequest, db: Db, principal: Principal = explain_limited):
+            return await ExplainService(db, container).explain(principal, body)
 
     @router.post("/chat/messages/{message_id}/feedback", response_model=FeedbackOut)
     async def feedback(message_id: UUID, body: FeedbackRequest, principal: User, db: Db):

@@ -15,13 +15,14 @@ _ACTIVE_DOC = (
     "AND (d.effective_until IS NULL OR d.effective_until >= CURRENT_DATE)"
 )
 
-# Nhánh vector chọn top-k từ knowledge_chunks TRƯỚC (để planner dùng được HNSW), lọc tài liệu hiệu lực ở bước sau.
+_ELIGIBLE_CHUNK = f"EXISTS (SELECT 1 FROM knowledge_documents d WHERE d.id = c.document_id AND {_ACTIVE_DOC})"
+
 _HYBRID_SQL = text(
     f"""
 WITH vec AS (
     SELECT c.id, c.embedding <=> CAST(CAST(:qvec AS text) AS vector) AS dist
     FROM knowledge_chunks c
-    WHERE c.embedding IS NOT NULL
+    WHERE c.embedding IS NOT NULL AND {_ELIGIBLE_CHUNK}
     ORDER BY c.embedding <=> CAST(CAST(:qvec AS text) AS vector)
     LIMIT :vec_k
 ), vec_r AS (
@@ -29,7 +30,7 @@ WITH vec AS (
 ), lex AS (
     SELECT c.id, word_similarity(:q, c.content) AS score
     FROM knowledge_chunks c
-    WHERE :q <% c.content
+    WHERE :q <% c.content AND {_ELIGIBLE_CHUNK}
     ORDER BY word_similarity(:q, c.content) DESC
     LIMIT :lex_k
 ), lex_r AS (
@@ -46,7 +47,6 @@ SELECT c.id AS chunk_id, d.id AS document_id, d.title, d.source_name, d.source_u
 FROM fused f
 JOIN knowledge_chunks c ON c.id = f.id
 JOIN knowledge_documents d ON d.id = c.document_id
-WHERE {_ACTIVE_DOC}
 ORDER BY f.rrf DESC, c.id
 LIMIT :top_n
 """

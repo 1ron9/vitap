@@ -26,7 +26,7 @@ class AiAssistantContainer:
     retriever: KnowledgeRetriever
     engine: LcelGenerationEngine
     personal_context: PersonalContextService
-    interactions: InteractionSupport
+    interactions: InteractionSupport | None
     chat_limiter: RateLimiter
     explain_limiter: RateLimiter
 
@@ -34,9 +34,9 @@ class AiAssistantContainer:
 def build_container(
     *,
     health_context_provider: HealthContextProvider,
-    interaction_checker: InteractionChecker,
-    drug_resolver: DrugEntityResolver,
-    drug_directory: DrugDirectory,
+    interaction_checker: InteractionChecker | None = None,
+    drug_resolver: DrugEntityResolver | None = None,
+    drug_directory: DrugDirectory | None = None,
     settings: AiAssistantSettings | None = None,
     embeddings: EmbeddingsPort | None = None,
     reranker: RerankerPort | None = None,
@@ -46,20 +46,26 @@ def build_container(
 ) -> AiAssistantContainer:
     """Điểm nối duy nhất với M1/M2. Các tham số tùy chọn cho phép thay thế khi test (fake LLM, embeddings…)."""
     s = settings or get_settings()
-    embeddings = embeddings or NomicOllamaEmbeddingAdapter(s.ollama_base_url, s.embedding_model)
-    if reranker is None and s.reranker_url:
+    if embeddings is None and not s.use_mock_ai and s.ollama_base_url:
+        embeddings = NomicOllamaEmbeddingAdapter(s.ollama_base_url, s.embedding_model)
+    if reranker is None and not s.use_mock_ai and s.reranker_url:
         reranker = BgeRerankerClient(s.reranker_url, s.reranker_timeout_s)
     repo = KnowledgeRepository(vector_k=s.vector_top_k, lexical_k=s.lexical_top_k, rrf_k=s.rrf_k, top_n=s.rrf_top_n)
+    interactions = None
+    if interaction_checker is not None and drug_directory is not None and drug_resolver is not None:
+        interactions = InteractionSupport(
+            interaction_checker, drug_directory, DrugMentionExtractor(drug_resolver, s.max_drug_candidates), s
+        )
+    if engine is None:
+        engine = LcelGenerationEngine(None, None) if s.use_mock_ai else build_default_engine(s)
     return AiAssistantContainer(
         settings=s,
         input_guard=InputGuard(),
         output_guard=OutputGuard(),
         retriever=KnowledgeRetriever(embeddings, repo, reranker, s),
-        engine=engine or build_default_engine(s),
+        engine=engine,
         personal_context=PersonalContextService(health_context_provider, s),
-        interactions=InteractionSupport(
-            interaction_checker, drug_directory, DrugMentionExtractor(drug_resolver, s.max_drug_candidates), s
-        ),
+        interactions=interactions,
         chat_limiter=chat_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),
         explain_limiter=explain_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),
     )

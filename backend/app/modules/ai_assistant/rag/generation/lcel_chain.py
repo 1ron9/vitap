@@ -190,7 +190,7 @@ class LcelGenerationEngine:
 
     def __init__(
         self,
-        primary: _Route,
+        primary: _Route | None,
         fallback: _Route | None,
         *,
         primary_backup: _Route | None = None,
@@ -214,14 +214,14 @@ class LcelGenerationEngine:
     @classmethod
     def from_models(
         cls,
-        primary_llm: BaseChatModel,
+        primary_llm: BaseChatModel | None,
         fallback_llm: BaseChatModel | None,
         settings: AiAssistantSettings,
         *,
         primary_backup_llm: BaseChatModel | None = None,
     ) -> "LcelGenerationEngine":
         return cls(
-            _Route(settings.primary_llm_model, primary_llm, settings.primary_llm_timeout_s),
+            _Route(settings.primary_llm_model, primary_llm, settings.primary_llm_timeout_s) if primary_llm else None,
             _Route(settings.fallback_llm_model, fallback_llm, settings.fallback_llm_timeout_s) if fallback_llm else None,
             primary_backup=(
                 _Route(f"{settings.primary_llm_model}-fallback", primary_backup_llm, settings.primary_llm_timeout_s)
@@ -260,12 +260,12 @@ class LcelGenerationEngine:
 
 
 def build_default_engine(settings: AiAssistantSettings) -> LcelGenerationEngine:
-    """Khởi tạo Gemini 3.1 Flash-Lite (primary + optional backup key) + OpenAI-compatible API (Groq/OpenRouter/DeepSeek)."""
+    """Khởi tạo Gemini 3.1 Flash-Lite (primary + optional backup key) + OpenAI-compatible / Ollama fallback."""
     key = settings.gemini_api_key.get_secret_value().strip() if settings.gemini_api_key else ""
     backup_key = settings.gemini_api_key_fallback.get_secret_value().strip() if settings.gemini_api_key_fallback else ""
     primary_key = key or backup_key
 
-    fallback = None
+    fallback: BaseChatModel | None = None
     fb_key = settings.fallback_llm_api_key.get_secret_value().strip() if settings.fallback_llm_api_key else ""
     if fb_key:
         fallback = OpenAICompatibleChatModel(
@@ -275,10 +275,21 @@ def build_default_engine(settings: AiAssistantSettings) -> LcelGenerationEngine:
             temperature=settings.llm_temperature,
             timeout_s=settings.fallback_llm_timeout_s,
         )
+    elif not settings.use_mock_ai and settings.kaggle_medgemma_ngrok_url:
+        from langchain_ollama import ChatOllama
+
+        fallback = ChatOllama(
+            base_url=settings.kaggle_medgemma_ngrok_url,
+            model=settings.fallback_llm_model,
+            temperature=settings.llm_temperature,
+            client_kwargs={"timeout": settings.fallback_llm_timeout_s, "headers": {"ngrok-skip-browser-warning": "true"}},
+        )
 
     if not primary_key:
         if fallback is not None:
             return LcelGenerationEngine(_Route(settings.fallback_llm_model, fallback, settings.fallback_llm_timeout_s), None)
+        if settings.use_mock_ai:
+            return LcelGenerationEngine(None, None)
         raise ValueError("Cần cấu hình ít nhất một API key LLM (GEMINI_API_KEY, GEMINI_API_KEY_FALL_BACK hoặc FALLBACK_LLM_API_KEY).")
 
     from langchain_google_genai import ChatGoogleGenerativeAI

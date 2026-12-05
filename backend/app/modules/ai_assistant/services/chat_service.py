@@ -12,7 +12,7 @@ from ..domain import AnswerOutcome, EvidenceItem, InteractionContext, PersonalCo
 from ..enums import AnswerStatus, CitationType, ContextMode, MessageRole, WarningLevel, warning_from_db
 from ..errors import AppError, dependency_unavailable, not_found
 from ..integration import Principal
-from ..models import ChatMessage, utcnow
+from ..models import ChatMessages as ChatMessage, ChatSessions as ChatSession, utcnow
 from ..rag.generation.lcel_chain import GenerationUnavailable
 from ..rag.guards.input_guard import GuardDecision, Hint
 from ..rag.guards.messages import (
@@ -65,6 +65,13 @@ def _history_text(history: list[ChatMessage]) -> str:
         return "(Chưa có)"
     return "\n".join(
         f"{'Người dùng' if m.role == MessageRole.USER.value else 'Trợ lý'}: {m.content[:_HISTORY_CHARS]}" for m in history
+    )
+
+
+def _session_to_dto(chat: ChatSession) -> SessionOut:
+    return SessionOut(
+        id=chat.id, title=chat.title, context_mode=chat.context_mode or ContextMode.GENERAL,
+        created_at=chat.created_at, updated_at=chat.updated_at or chat.created_at,
     )
 
 
@@ -127,12 +134,13 @@ class ChatService:
     # ------------------------------------------------------------ sessions
     async def create_session(self, principal: Principal, title: str | None, mode: ContextMode) -> SessionOut:
         chat = await self.repo.create_session(principal.user_id, title, mode)
+        response = _session_to_dto(chat)
         await self.db.commit()
-        return SessionOut.model_validate(chat)
+        return response
 
     async def list_sessions(self, principal: Principal, page: int, page_size: int) -> SessionListOut:
         items, total = await self.repo.list_sessions(principal.user_id, page, page_size)
-        return SessionListOut(items=[SessionOut.model_validate(i) for i in items], pagination=Pagination(page=page, page_size=page_size, total=total))
+        return SessionListOut(items=[_session_to_dto(chat) for chat in items], pagination=Pagination(page=page, page_size=page_size, total=total))
 
     async def delete_session(self, principal: Principal, session_id: UUID) -> None:
         if not await self.repo.delete_session(principal.user_id, session_id):
@@ -152,7 +160,7 @@ class ChatService:
         chat = await self.repo.get_session(principal.user_id, session_id)
         if chat is None:
             raise not_found("Phiên trò chuyện")
-        mode = override or ContextMode(chat.context_mode)
+        mode = override or ContextMode(chat.context_mode or ContextMode.GENERAL)
         history = await self.repo.recent_messages(chat.id, self.c.settings.history_turns * 2)
 
         t_user = utcnow()
@@ -264,8 +272,16 @@ class ChatService:
             )
 
         # ---- Ngữ cảnh cá nhân (M1) + Rule Engine (M2) + Truy xuất tri thức
+        if c.interactions is None and has_interaction_intent(content):
+            return AnswerOutcome(
+                INSUFFICIENT_EVIDENCE_MESSAGE,
+                AnswerStatus.INSUFFICIENT_EVIDENCE,
+                WarningLevel.INFO,
+                suggested_followups=list(DEFAULT_SUGGESTED_FOLLOWUPS),
+            )
+
         personal = await c.personal_context.build(principal, mode, content)
-        interaction = await c.interactions.build_for_chat(principal, content, personal, mode)
+        interaction = await c.interactions.build_for_chat(principal, content, personal, mode) if c.interactions else None
         rquery = retrieval_query(content, history)
         try:
             retrieval = await c.retriever.retrieve(self.db, rquery)
