@@ -159,7 +159,7 @@ function mapBackendMessage(item: ChatMessageItem): Msg {
     return { id: item.id, kind: "user", text: item.content };
   }
   const ans = item.answer;
-  if (ans.answer_status === "EMERGENCY_REDIRECT" || ans.warning_level === "CRITICAL") {
+  if (ans.answer_status === "EMERGENCY_REDIRECT") {
     return { id: item.id, kind: "emergency", text: ans.content };
   }
   if (ans.answer_status === "NEEDS_CLINICIAN" || ans.answer_status === "OUT_OF_SCOPE") {
@@ -495,12 +495,16 @@ function ChatInner() {
   const [loadingMessages, setLoadingMessages] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [feedbackPending, setFeedbackPending] = useState<Record<string, boolean>>({});
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const [text, setText] = useState(() => pendingDraft);
   const [drawer, setDrawer] = useState<{ citations: ChatCitation[]; focus: number } | null>(null);
   const [sidebar, setSidebar] = useState(true);
   const [mobileList, setMobileList] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const openReqRef = useRef(0);
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
 
   const active = sessions.find((x) => x.id === activeId);
   const msgs = active?.msgs ?? [];
@@ -534,6 +538,8 @@ function ChatInner() {
   }, [msgs.length, typing, activeId]);
 
   useEffect(() => {
+    openReqRef.current += 1;
+    setLoadingMessages(false);
     if (mockMode) {
       setSessions(loadSavedSessions(currentUserEmail));
       setActiveId("new");
@@ -632,7 +638,7 @@ function ChatInner() {
 
   const send = async (q: string) => {
     const trimmed = q.trim();
-    if (!trimmed || paused || typing) return;
+    if (!trimmed || paused || typing || loadingMessages) return;
     setErrorBanner(null);
 
     if (mockMode) {
@@ -690,6 +696,7 @@ function ChatInner() {
   };
 
   const resend = (id: string) => {
+    if (typing || paused || loadingMessages) return;
     const m = msgs.find((x) => x.id === id);
     if (!m || m.kind !== "user") return;
     if (mockMode) {
@@ -700,6 +707,8 @@ function ChatInner() {
   };
 
   const newSession = () => {
+    openReqRef.current += 1;
+    setLoadingMessages(false);
     setActiveId("new");
     setMobileList(false);
     setErrorBanner(null);
@@ -707,36 +716,45 @@ function ChatInner() {
   };
 
   const open = async (sid: string) => {
+    const reqId = ++openReqRef.current;
     const target = sessions.find((s) => s.id === sid);
     setActiveId(sid);
     setMobileList(false);
     setErrorBanner(null);
     if (target) setContextMode(target.contextMode);
 
-    if (mockMode || !target || target.loaded) return;
+    if (mockMode || !target || target.loaded) {
+      setLoadingMessages(false);
+      return;
+    }
     setLoadingMessages(true);
     try {
       const res = await chatApi.listMessages(sid, 1, 100);
+      if (openReqRef.current !== reqId) return;
       updateSession(sid, (s) => ({
         ...s,
         loaded: true,
         msgs: res.items.map(mapBackendMessage),
       }));
     } catch (err) {
-      setErrorBanner(mapApiErrorMessage(err));
+      if (openReqRef.current === reqId) setErrorBanner(mapApiErrorMessage(err));
     } finally {
-      setLoadingMessages(false);
+      if (openReqRef.current === reqId) setLoadingMessages(false);
     }
   };
 
   const remove = async (sid: string) => {
+    if (deletingIds[sid]) return;
     setErrorBanner(null);
     if (!mockMode) {
+      setDeletingIds((prev) => ({ ...prev, [sid]: true }));
       try {
         await chatApi.deleteSession(sid);
       } catch (err) {
         setErrorBanner(mapApiErrorMessage(err));
         return;
+      } finally {
+        setDeletingIds((prev) => ({ ...prev, [sid]: false }));
       }
     }
     setSessions((list) => {
@@ -744,7 +762,11 @@ function ChatInner() {
       persistSessions(currentUserEmail, next);
       return next;
     });
-    if (sid === activeId) setActiveId("new");
+    if (activeIdRef.current === sid) {
+      openReqRef.current += 1;
+      setLoadingMessages(false);
+    }
+    setActiveId((cur) => (cur === sid ? "new" : cur));
   };
 
   const handleFeedback = async (messageId: string, rating: FeedbackRating) => {
@@ -771,6 +793,7 @@ function ChatInner() {
       sessions={sessions}
       activeId={activeId}
       loading={loadingSessions}
+      deletingIds={deletingIds}
       onOpen={open}
       onNew={newSession}
       onRemove={remove}
@@ -883,6 +906,7 @@ function ChatInner() {
                 key={m.id}
                 m={m}
                 feedbackPending={Boolean(feedbackPending[m.id])}
+                resendDisabled={typing || paused || loadingMessages}
                 onCite={(citations, focus) => setDrawer({ citations, focus })}
                 onResend={resend}
                 onFeedback={handleFeedback}
@@ -974,8 +998,9 @@ function ChatInner() {
                   ref={inputRef}
                   id="chat-input"
                   rows={1}
+                  maxLength={2000}
                   value={text}
-                  disabled={paused}
+                  disabled={paused || loadingMessages}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.shiftKey) {
@@ -994,7 +1019,7 @@ function ChatInner() {
                 />
                 <button
                   type="submit"
-                  disabled={!text.trim() || paused || typing}
+                  disabled={!text.trim() || paused || typing || loadingMessages}
                   aria-label="Gửi"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white transition-colors hover:bg-brand-700 disabled:bg-line-200 disabled:text-ink-400"
                 >
@@ -1023,15 +1048,28 @@ function ChatInner() {
   );
 }
 
+const WARNING_BANNERS: Partial<Record<WarningLevel, { className: string; text: string }>> = {
+  WARNING: {
+    className: "border-yellow-line/40 bg-yellow-bg text-yellow-ink",
+    text: "Nội dung cần lưu ý thận trọng. Vui lòng đối chiếu thêm với bác sĩ hoặc dược sĩ trước khi áp dụng.",
+  },
+  CRITICAL: {
+    className: "border-red-line/40 bg-red-bg text-red-ink",
+    text: "Cảnh báo mức nghiêm trọng — vui lòng trao đổi ngay với bác sĩ hoặc dược sĩ trước khi dùng chung hoặc áp dụng.",
+  },
+};
+
 function Bubble({
   m,
   feedbackPending,
+  resendDisabled,
   onCite,
   onResend,
   onFeedback,
 }: {
   m: Msg;
   feedbackPending: boolean;
+  resendDisabled: boolean;
   onCite: (citations: ChatCitation[], focus: number) => void;
   onResend: (id: string) => void;
   onFeedback: (id: string, rating: FeedbackRating) => void;
@@ -1057,6 +1095,7 @@ function Bubble({
             <Button
               size="sm"
               variant="ghost"
+              disabled={resendDisabled}
               icon={<RefreshCw size={14} aria-hidden />}
               onClick={() => onResend(m.id)}
               className="h-8"
@@ -1124,13 +1163,16 @@ function Bubble({
         </div>
       ) : m.kind === "assistant" ? (
         <Card className="max-w-[85%] rounded-2xl rounded-tl-md px-4 py-3 text-[15px] leading-6 text-ink-900">
-          {m.warningLevel === "WARNING" && (
-            <div className="mb-2.5 flex items-start gap-2 rounded-lg border border-yellow-line/40 bg-yellow-bg px-3 py-2 text-xs text-yellow-ink">
+          {WARNING_BANNERS[m.warningLevel] && (
+            <div
+              role="note"
+              className={cn(
+                "mb-2.5 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs font-medium",
+                WARNING_BANNERS[m.warningLevel]!.className,
+              )}
+            >
               <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden />
-              <span>
-                Nội dung cần lưu ý thận trọng. Vui lòng đối chiếu thêm với bác sĩ hoặc dược sĩ trước
-                khi áp dụng.
-              </span>
+              <span>{WARNING_BANNERS[m.warningLevel]!.text}</span>
             </div>
           )}
 
@@ -1298,6 +1340,7 @@ function SessionList({
   sessions,
   activeId,
   loading,
+  deletingIds,
   onOpen,
   onNew,
   onRemove,
@@ -1305,6 +1348,7 @@ function SessionList({
   sessions: Session[];
   activeId: string;
   loading: boolean;
+  deletingIds: Record<string, boolean>;
   onOpen: (id: string) => void;
   onNew: () => void;
   onRemove: (id: string) => void;
@@ -1373,9 +1417,10 @@ function SessionList({
                     </button>
                     <button
                       type="button"
+                      disabled={Boolean(deletingIds[it.id])}
                       onClick={() => onRemove(it.id)}
                       aria-label={`Xóa phiên “${it.title}”`}
-                      className="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-ink-600 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-line-200 focus-visible:opacity-100 max-lg:opacity-100"
+                      className="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-ink-600 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-line-200 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-40 max-lg:opacity-100"
                     >
                       <Trash2 size={15} />
                     </button>

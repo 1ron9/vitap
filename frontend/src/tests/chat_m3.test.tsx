@@ -384,3 +384,167 @@ it("shows error without fabricating a mock answer on 429 and supports retry + fe
     expect(upBtn.getAttribute("aria-pressed")).toBe("true");
   });
 });
+
+it("renders ANSWERED + CRITICAL drug interaction with red warning banner, citations, follow-ups, feedback, and unlocked input", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me") && method === "GET") {
+        return jsonResponse(user);
+      }
+      if (url.includes("/api/v1/ai/chat/sessions?") && method === "GET") {
+        return jsonResponse({ items: [], pagination: { page: 1, page_size: 50, total: 0 } });
+      }
+      if (url.endsWith("/api/v1/ai/chat/sessions") && method === "POST") {
+        return jsonResponse(
+          {
+            id: "sess-ddi-crit",
+            title: "Clarithromycin và Simvastatin",
+            context_mode: "PERSONAL",
+            created_at: "2026-12-09T10:00:00Z",
+            updated_at: "2026-12-09T10:00:00Z",
+          },
+          201,
+        );
+      }
+      if (url.endsWith("/api/v1/ai/chat/sessions/sess-ddi-crit/messages") && method === "POST") {
+        return jsonResponse({
+          user_message: {
+            id: "u-crit-1",
+            session_id: "sess-ddi-crit",
+            role: "USER",
+            content: "Clarithromycin và Simvastatin có uống chung được không?",
+            created_at: "2026-12-09T10:00:01Z",
+          },
+          assistant_message: {
+            id: "a-crit-1",
+            session_id: "sess-ddi-crit",
+            role: "ASSISTANT",
+            created_at: "2026-12-09T10:00:02Z",
+            model_used: "gemini-3.1-flash-lite",
+            answer: {
+              content:
+                "Clarithromycin làm tăng nồng độ Simvastatin gây nguy cơ tiêu cơ vân mức nghiêm trọng [1].",
+              answer_status: "ANSWERED",
+              warning_level: "CRITICAL",
+              citations: [
+                {
+                  citation_id: 1,
+                  citation_type: "INTERACTION_RULE",
+                  source_title: "DDInter / Dược thư QG",
+                  excerpt: "Chống chỉ định phối hợp Clarithromycin với Simvastatin.",
+                },
+              ],
+              personal_context_used: ["ACTIVE_MEDICATIONS"],
+              suggested_followups: ["Tôi cần báo thông tin gì cho bác sĩ?"],
+              feedback: null,
+            },
+          },
+        });
+      }
+      if (url.includes("/preferences")) {
+        return jsonResponse({ ai_context_available: false });
+      }
+      return jsonResponse({ items: [], pagination: { page: 1, page_size: 100, total: 0 } });
+    }),
+  );
+
+  await establishSession(pair);
+  const ue = userEvent.setup();
+  mountChat();
+
+  const textarea = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+  expect(textarea.maxLength).toBe(2000);
+
+  await ue.type(textarea, "Clarithromycin và Simvastatin có uống chung được không?");
+  await ue.click(screen.getByRole("button", { name: "Gửi" }));
+
+  await screen.findByText(/Clarithromycin làm tăng nồng độ Simvastatin/);
+  expect(screen.getByText(/Cảnh báo mức nghiêm trọng/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Gọi 115/ })).toBeNull();
+  expect(textarea.disabled).toBe(false);
+  expect(screen.getByText("Thuốc đang dùng")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Tôi cần báo thông tin gì cho bác sĩ?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Hữu ích" })).toBeTruthy();
+
+  await ue.click(screen.getByRole("button", { name: "Nguồn 1: DDInter / Dược thư QG" }));
+  await screen.findByText("“Chống chỉ định phối hợp Clarithromycin với Simvastatin.”");
+});
+
+it("ignores stale listMessages errors when switching sessions rapidly", async () => {
+  let rejectSlowA!: (err: unknown) => void;
+  const slowAPromise = new Promise<Response>((_res, rej) => {
+    rejectSlowA = rej;
+  });
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me") && method === "GET") {
+        return jsonResponse(user);
+      }
+      if (url.includes("/api/v1/ai/chat/sessions?") && method === "GET") {
+        return jsonResponse({
+          items: [
+            {
+              id: "sess-a",
+              title: "Phiên A chậm",
+              context_mode: "PERSONAL",
+              created_at: "2026-12-09T07:00:00Z",
+              updated_at: "2026-12-09T07:05:00Z",
+            },
+            {
+              id: "sess-b",
+              title: "Phiên B nhanh",
+              context_mode: "GENERAL",
+              created_at: "2026-12-09T08:00:00Z",
+              updated_at: "2026-12-09T08:05:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 50, total: 2 },
+        });
+      }
+      if (url.includes("/api/v1/ai/chat/sessions/sess-a/messages") && method === "GET") {
+        return slowAPromise;
+      }
+      if (url.includes("/api/v1/ai/chat/sessions/sess-b/messages") && method === "GET") {
+        return jsonResponse({
+          items: [
+            {
+              id: "u-b-1",
+              session_id: "sess-b",
+              role: "USER",
+              content: "Nội dung phiên B",
+              created_at: "2026-12-09T08:00:00Z",
+            },
+          ],
+          pagination: { page: 1, page_size: 100, total: 1 },
+        });
+      }
+      if (url.includes("/preferences")) {
+        return jsonResponse({ ai_context_available: false });
+      }
+      return jsonResponse({ items: [], pagination: { page: 1, page_size: 100, total: 0 } });
+    }),
+  );
+
+  await establishSession(pair);
+  const ue = userEvent.setup();
+  mountChat();
+
+  const btnA = await screen.findByRole("button", { name: /^Phiên A chậm/ });
+  const btnB = await screen.findByRole("button", { name: /^Phiên B nhanh/ });
+
+  await ue.click(btnA);
+  await ue.click(btnB);
+  await screen.findByText("Nội dung phiên B");
+
+  // Stale request A fails late — must not show errorBanner on session B
+  rejectSlowA(new Error("Network A failed"));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
