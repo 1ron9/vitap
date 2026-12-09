@@ -50,28 +50,113 @@ export interface GuestSessionResponse {
   expires_at: string;
 }
 
-export interface ChatSession {
-  id: string;
-  title: string;
-  created_at: string;
-  updated_at?: string;
+export type ContextMode = "PERSONAL" | "GENERAL";
+export type AnswerStatus =
+  | "ANSWERED"
+  | "PARTIAL"
+  | "INSUFFICIENT_EVIDENCE"
+  | "CONFLICTING_EVIDENCE"
+  | "NEEDS_CLINICIAN"
+  | "EMERGENCY_REDIRECT"
+  | "OUT_OF_SCOPE";
+export type WarningLevel = "INFO" | "WARNING" | "CRITICAL";
+export type FeedbackRating = "THUMBS_UP" | "THUMBS_DOWN";
+export type CitationType =
+  | "MEDICAL_DOCUMENT"
+  | "DRUG_DATABASE"
+  | "INTERACTION_RULE"
+  | "PERSONAL_PROFILE";
+
+export interface ChatPagination {
+  page: number;
+  page_size: number;
+  total: number;
 }
 
-export interface ChatMessage {
+export interface ChatSession {
   id: string;
-  role: "user" | "assistant";
-  content: string;
-  sources?: string[];
+  title: string | null;
+  context_mode: ContextMode;
   created_at: string;
+  updated_at: string;
+}
+
+export interface ChatSessionList {
+  items: ChatSession[];
+  pagination: ChatPagination;
+}
+
+export interface ChatCitation {
+  citation_id: number;
+  citation_type: CitationType;
+  document_id?: string | null;
+  chunk_id?: string | null;
+  drug_id?: string | null;
+  source_title?: string | null;
+  source_url?: string | null;
+  excerpt?: string | null;
+}
+
+export interface FeedbackSummary {
+  rating: FeedbackRating;
+  comment?: string | null;
+  updated_at?: string | null;
+}
+
+export interface ChatAnswer {
+  content: string;
+  answer_status: AnswerStatus;
+  warning_level: WarningLevel;
+  citations: ChatCitation[];
+  personal_context_used: string[];
+  suggested_followups: string[];
+  feedback?: FeedbackSummary | null;
+}
+
+export interface ChatUserMessage {
+  id: string;
+  session_id: string;
+  role: "USER";
+  content: string;
+  created_at: string;
+}
+
+export interface ChatAssistantMessage {
+  id: string;
+  session_id: string;
+  role: "ASSISTANT";
+  created_at: string;
+  model_used?: string | null;
+  answer: ChatAnswer;
+}
+
+export type ChatMessageItem = ChatUserMessage | ChatAssistantMessage;
+
+export interface ChatMessageList {
+  items: ChatMessageItem[];
+  pagination: ChatPagination;
+}
+
+export interface SessionCreatePayload {
+  title?: string | null;
+  context_mode: ContextMode;
 }
 
 export interface SendMessagePayload {
   content: string;
-  context?: {
-    allergy?: boolean;
-    activeRx?: boolean;
-    interactions?: boolean;
-  };
+  context_mode_override?: ContextMode | null;
+}
+
+export interface SendMessageResponse {
+  user_message: ChatUserMessage;
+  assistant_message: ChatAssistantMessage;
+}
+
+export interface FeedbackResponse {
+  message_id: string;
+  rating: FeedbackRating;
+  comment?: string | null;
+  updated_at: string;
 }
 
 const MOCK_IDENTITY: Identity = {
@@ -203,30 +288,109 @@ export const authApi = {
 };
 
 export const chatApi = {
-  async getSessions(): Promise<ChatSession[]> {
+  async listSessions(page = 1, pageSize = 50): Promise<ChatSessionList> {
     if (mockMode) {
-      return CHAT_SESSIONS.map((s) => ({
+      const items: ChatSession[] = CHAT_SESSIONS.map((s) => ({
         id: s.id,
         title: s.title,
-        created_at: s.at,
+        context_mode: "PERSONAL",
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
       }));
+      return { items, pagination: { page, page_size: pageSize, total: items.length } };
     }
-    return await api<ChatSession[]>("/ai/chat/sessions");
+    return await api<ChatSessionList>(`/ai/chat/sessions?page=${page}&page_size=${pageSize}`);
   },
 
-  async sendMessage(sessionId: string, payload: SendMessagePayload): Promise<ChatMessage> {
+  async createSession(payload: SessionCreatePayload): Promise<ChatSession> {
     if (mockMode) {
+      const now = new Date().toISOString();
       return {
-        id: `msg_${Date.now()}`,
-        role: "assistant",
-        content: `Thông tin tham khảo từ Dược thư Quốc gia về câu hỏi: "${payload.content}". Vui lòng tham khảo ý kiến bác sĩ hoặc dược sĩ trước khi thay đổi liều dùng hoặc kết hợp thuốc.`,
-        sources: ["dtqg", "stockley"],
-        created_at: new Date().toISOString(),
+        id: `s_${Date.now()}`,
+        title: payload.title ?? null,
+        context_mode: payload.context_mode,
+        created_at: now,
+        updated_at: now,
       };
     }
-    return await api<ChatMessage>(`/ai/chat/sessions/${sessionId}/messages`, {
+    return await api<ChatSession>("/ai/chat/sessions", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  },
+
+  async listMessages(sessionId: string, page = 1, pageSize = 100): Promise<ChatMessageList> {
+    if (mockMode) {
+      return { items: [], pagination: { page, page_size: pageSize, total: 0 } };
+    }
+    return await api<ChatMessageList>(
+      `/ai/chat/sessions/${sessionId}/messages?page=${page}&page_size=${pageSize}`,
+    );
+  },
+
+  async sendMessage(sessionId: string, payload: SendMessagePayload): Promise<SendMessageResponse> {
+    if (mockMode) {
+      const now = new Date().toISOString();
+      return {
+        user_message: {
+          id: `u_${Date.now()}`,
+          session_id: sessionId,
+          role: "USER",
+          content: payload.content,
+          created_at: now,
+        },
+        assistant_message: {
+          id: `a_${Date.now()}`,
+          session_id: sessionId,
+          role: "ASSISTANT",
+          created_at: now,
+          model_used: "mock-ai",
+          answer: {
+            content: `Thông tin tham khảo về câu hỏi: "${payload.content}" [1]. Vui lòng tham khảo ý kiến bác sĩ hoặc dược sĩ trước khi thay đổi liều dùng hoặc kết hợp thuốc.`,
+            answer_status: "ANSWERED",
+            warning_level: "INFO",
+            citations: [
+              {
+                citation_id: 1,
+                citation_type: "DRUG_DATABASE",
+                source_title: "Dược thư Quốc gia Việt Nam",
+                excerpt: "Thông tin tham khảo từ Dược thư Quốc gia.",
+              },
+            ],
+            personal_context_used: payload.context_mode_override === "GENERAL" ? [] : ["ACTIVE_MEDICATIONS"],
+            suggested_followups: ["Các thuốc đang dùng có tương tác nào cần lưu ý không?"],
+            feedback: null,
+          },
+        },
+      };
+    }
+    return await api<SendMessageResponse>(`/ai/chat/sessions/${sessionId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteSession(sessionId: string): Promise<void> {
+    if (mockMode) return;
+    await api<void>(`/ai/chat/sessions/${sessionId}`, { method: "DELETE" });
+  },
+
+  async submitFeedback(
+    messageId: string,
+    rating: FeedbackRating,
+    comment?: string | null,
+  ): Promise<FeedbackResponse> {
+    if (mockMode) {
+      return {
+        message_id: messageId,
+        rating,
+        comment: comment ?? null,
+        updated_at: new Date().toISOString(),
+      };
+    }
+    return await api<FeedbackResponse>(`/ai/chat/messages/${messageId}/feedback`, {
+      method: "POST",
+      body: JSON.stringify(comment !== undefined ? { rating, comment } : { rating }),
     });
   },
 };
