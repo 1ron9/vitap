@@ -8,7 +8,8 @@ import { type DrugRow, type Field, NAMES_KNOWN, SUGGESTIONS } from '@/data/drugs
 import { cn } from '@/lib/cn'
 import { canVerify, emptyRow, LOW_CONF, needsReview, pendingCount } from './model'
 import { OriginalPane, type PaperLine, ZoomableCrop } from './Prescription'
-import { saveOcrReview } from '@/api/ocr'
+import { saveOcrReview, searchCatalogDrugs } from '@/api/ocr'
+import { mockMode } from '@/api/client'
 
 type Props = {
   state: { rows: DrugRow[]; lines: PaperLine[]; manual: boolean; saveFailed?: boolean }
@@ -82,6 +83,7 @@ export function Confirm({ state, jobId, image, onChange, onSaveFailed, onDone, e
           const instructionsVal = row.freqIsInstructions ? row.freq.trim() : (row.instructions ?? '').trim()
           return {
             ...(jobId && /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(row.id) ? { source_ocr_item_id: row.id } : {}),
+            ...(row.drugId ? { selected_drug_id: row.drugId } : {}),
             item_order: index + 1,
             extracted_name: row.name.trim(),
             ...(row.strength.trim() ? { extracted_strength: row.strength.trim() } : {}),
@@ -305,11 +307,53 @@ function DrugRowCard({ index, row, lines, image, focused, onFocus, onChange, onR
           <div className="space-y-3 rounded-xl border border-yellow-line bg-yellow-bg p-4">
             <StatusPill status="UNRESOLVED_DRUG" size="sm" />
             <p className="text-sm text-yellow-ink">
-              Đọc được trên ảnh: <span className="font-mono font-medium">“{row.raw[0]}”</span>. Không khớp với thuốc nào trong cơ sở dữ liệu.
+              Đọc được trên ảnh: <span className="font-mono font-medium">“{row.raw[0]}”</span>.{' '}
+              {row.resolutionStatus === 'AMBIGUOUS'
+                ? 'Có nhiều thuốc gần giống nhau (LASA). Vui lòng chọn đúng thuốc từ danh sách bên dưới hoặc tìm lại.'
+                : 'Không khớp với thuốc nào trong cơ sở dữ liệu.'}
             </p>
+            {row.candidates && row.candidates.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-yellow-ink">Gợi ý khớp gần nhất:</p>
+                <div className="flex flex-wrap gap-2">
+                  {row.candidates.map((cand) => (
+                    <button
+                      key={cand.drug_id}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          name: cand.brand_name,
+                          drugId: cand.drug_id,
+                          strength: cand.strength ?? row.strength,
+                          unresolved: false,
+                          resolutionStatus: 'MATCHED',
+                          marked: false,
+                          conf: { ...row.conf, name: undefined },
+                        })
+                      }
+                      className="rounded-lg border border-yellow-line bg-surface px-3 py-1.5 text-left text-xs font-medium text-ink-900 hover:bg-brand-50"
+                    >
+                      {cand.brand_name}
+                      {cand.strength ? ` · ${cand.strength}` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <DrugAutocomplete
               label="Sửa tên thuốc"
-              onPick={(name) => onChange({ name, unresolved: false, marked: false, conf: { ...row.conf, name: undefined } })}
+              initialQuery={row.raw[0] || ''}
+              onPick={(name, drugId, strength) =>
+                onChange({
+                  name,
+                  ...(drugId ? { drugId } : {}),
+                  ...(strength ? { strength } : {}),
+                  unresolved: false,
+                  resolutionStatus: 'MATCHED',
+                  marked: false,
+                  conf: { ...row.conf, name: undefined },
+                })
+              }
             />
             {row.marked ? (
               <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface/70 px-3 py-2 text-sm text-yellow-ink">
@@ -443,16 +487,63 @@ function ConfidenceField({
   )
 }
 
-function DrugAutocomplete({ label, onPick }: { label: string; onPick: (name: string) => void }) {
+type AutoOption = { id?: string; label: string; sub?: string; strength?: string }
+
+function DrugAutocomplete({
+  label,
+  initialQuery = '',
+  onPick,
+}: {
+  label: string
+  initialQuery?: string
+  onPick: (name: string, drugId?: string, strength?: string) => void
+}) {
   const id = useId()
-  const [q, setQ] = useState('Gluco')
+  const [q, setQ] = useState(initialQuery)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
+  const [remoteOptions, setRemoteOptions] = useState<AutoOption[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
-  const matches = SUGGESTIONS.filter((s) => s.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6)
-  const pick = (n: string) => {
+
+  useEffect(() => {
+    if (mockMode) return
+    const trimmed = q.trim()
+    if (!trimmed) {
+      setRemoteOptions([])
+      return
+    }
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      searchCatalogDrugs(trimmed, controller.signal)
+        .then((hits) => {
+          setRemoteOptions(
+            hits.map((h) => ({
+              id: h.id,
+              label: h.brand_name,
+              sub: [h.strength, h.generic_name].filter(Boolean).join(' · '),
+              strength: h.strength ?? undefined,
+            })),
+          )
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setRemoteOptions([])
+        })
+    }, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [q])
+
+  const matches: AutoOption[] = mockMode
+    ? SUGGESTIONS.filter((s) => s.toLowerCase().includes(q.trim().toLowerCase()))
+        .slice(0, 6)
+        .map((s) => ({ label: s }))
+    : remoteOptions
+
+  const pick = (opt: AutoOption) => {
     setOpen(false)
-    onPick(n)
+    onPick(opt.label, opt.id, opt.strength)
   }
   return (
     <div className="relative">
@@ -491,15 +582,16 @@ function DrugAutocomplete({ label, onPick }: { label: string; onPick: (name: str
         <ul id={`${id}-list`} role="listbox" className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-line-200 bg-surface p-1 shadow-e2">
           {matches.map((m, i) => (
             <li
-              key={m}
+              key={m.id ?? m.label}
               id={`${id}-${i}`}
               role="option"
               aria-selected={i === active}
               onMouseDown={(e) => (e.preventDefault(), pick(m))}
               onMouseEnter={() => setActive(i)}
-              className={cn('flex h-10 cursor-pointer items-center rounded-lg px-3 text-sm', i === active ? 'bg-brand-50 text-brand-ink' : 'text-ink-900')}
+              className={cn('flex min-h-10 cursor-pointer flex-col justify-center rounded-lg px-3 py-1.5 text-sm', i === active ? 'bg-brand-50 text-brand-ink' : 'text-ink-900')}
             >
-              {m}
+              <span>{m.label}</span>
+              {m.sub && <span className="text-xs text-ink-600">{m.sub}</span>}
             </li>
           ))}
         </ul>

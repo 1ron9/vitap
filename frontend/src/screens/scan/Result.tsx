@@ -25,6 +25,7 @@ export function buildPairs(drugs: ResultDrug[]) {
 export function Result({
   drugs,
   rxId,
+  realPairs,
   onFix,
   onRestart,
   onBack,
@@ -33,6 +34,8 @@ export function Result({
   drugs: ResultDrug[]
   /** Set when showing a saved prescription from history. */
   rxId?: string
+  /** Real DDI pairs from POST /interactions/check when available. */
+  realPairs?: Pair[]
   onFix: () => void
   onRestart: () => void
   onBack: () => void
@@ -44,7 +47,11 @@ export function Result({
   const ended = !!rx && rxStatus(rx.id) === 'ended'
   const anyUnresolved = drugs.some((d) => d.unresolved)
   const resolved = drugs.filter((d) => !d.unresolved)
-  const { pairs, counts } = buildPairs(drugs)
+  const built = buildPairs(drugs)
+  const pairs = realPairs ?? built.pairs
+  const counts = realPairs
+    ? realPairs.reduce<Partial<Record<InteractionStatus, number>>>((c, p) => ((c[p.status] = (c[p.status] ?? 0) + 1), c), {})
+    : built.counts
   const strengthOf = (n: string) => drugs.find((d) => d.name === n)?.strength
 
   const hasClari = resolved.some((d) => d.name === 'Clarithromycin')

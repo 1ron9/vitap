@@ -886,3 +886,67 @@ def test_m2_16_bbox_merge_and_m2_20_mini_importer(db_session, tmp_path):
     assert second.get("drugs", 0) == 0
     assert second.get("ddi_rules", 0) == 0
 
+
+def test_m2_17_strength_conflict_blocking_and_vietnamese_folding(db_session):
+    from app.modules.medication.service import MedicationOcrService
+    from app.services.ocr.schemas import MedicationItem
+
+    now = datetime.now(timezone.utc)
+    db_session.add(
+        Drugs(
+            id=uuid4(),
+            brand_name="Đông trùng hạ thảo",
+            normalized_brand_name="đông trùng hạ thảo",
+            generic_name="Cordyceps",
+            strength="500mg",
+            created_at=now,
+        )
+    )
+    db_session.commit()
+
+    # Diacritic-folded match with matching strength -> MATCHED
+    cand_ok, status_ok, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Dong trung ha thao", strength="500mg"),
+        db_session,
+    )
+    assert status_ok == "MATCHED" and cand_ok is not None
+
+    # Strength conflict (500mg vs 1000mg) -> blocked from auto-MATCHED, returns AMBIGUOUS + None
+    cand_bad, status_bad, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Dong trung ha thao", strength="1000mg"),
+        db_session,
+    )
+    assert status_bad == "AMBIGUOUS" and cand_bad is None
+
+
+def test_chg07_m3_adapters_use_m2_services(db_session, monkeypatch):
+    import asyncio
+    from app.modules.ai_assistant import adapters as ai_adapters
+    from app.modules.medication.models import DrugIngredients, Ingredients
+
+    now = datetime.now(timezone.utc)
+    ing = Ingredients(id=uuid4(), name="Paracetamol", normalized_name="paracetamol", created_at=now)
+    drug = Drugs(
+        id=uuid4(),
+        brand_name="Panadol 500mg",
+        normalized_brand_name="panadol 500mg",
+        generic_name="Paracetamol",
+        strength="500mg",
+        created_at=now,
+    )
+    db_session.add_all([ing, drug])
+    db_session.flush()
+    db_session.add(DrugIngredients(drug_id=drug.id, ingredient_id=ing.id))
+    db_session.commit()
+
+    monkeypatch.setattr(ai_adapters, "SessionLocal", lambda: Session(bind=db_session.get_bind()))
+
+    res = asyncio.run(ai_adapters.DrugEntityResolverAdapter().resolve_drug_entity("Panadol", "500mg"))
+    assert res.resolution_status == "MATCHED"
+    assert res.candidate_drug_id == drug.id
+
+    summaries = asyncio.run(ai_adapters.DrugDirectoryAdapter().get_drug_summaries([drug.id]))
+    assert summaries[drug.id].name == "Panadol 500mg"
+    assert summaries[drug.id].ingredient_names == ("Paracetamol",)
+
+

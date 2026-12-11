@@ -1,6 +1,8 @@
 """Medication and Prescription OCR domain service."""
 from datetime import datetime, timedelta, timezone
 import io
+import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import UUID, uuid4
 import numpy as np
@@ -36,6 +38,17 @@ DEFAULT_DRAFT_TTL_HOURS = 24
 
 def _escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _fold_vi(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", (text or "").lower().replace("đ", "d"))
+    return "".join(ch for ch in normalized if not unicodedata.combining(ch))
+
+
+def _extract_strength_nums(text: Optional[str]) -> Tuple[str, ...]:
+    if not text:
+        return ()
+    return tuple(m.replace(",", ".") for m in re.findall(r"\d+(?:[.,]\d+)?", text))
 
 
 def _to_utc(value: Optional[datetime]) -> Optional[datetime]:
@@ -224,6 +237,13 @@ class MedicationOcrService:
                 if drug.id not in seen_ids:
                     seen_ids.add(drug.id)
                     results.append(drug)
+        if not results:
+            from app.modules.medication.catalog_search import CatalogSearch
+
+            page = CatalogSearch(db).drugs(cleaned, None, 1, 25)
+            hit_ids = [item.id for item in page.items if item.id not in seen_ids]
+            if hit_ids:
+                results.extend(db.query(Drugs).filter(Drugs.id.in_(hit_ids)).all())
         return results
 
     @classmethod
@@ -231,8 +251,9 @@ class MedicationOcrService:
         """Resolve extracted medication against brand_name and generic_name with LASA safety guard."""
         raw_name = (med.drug_name or "").strip()
         raw_strength = (med.strength or "").strip()
-        q_norm = raw_name.lower()
+        q_norm = _fold_vi(raw_name)
         q_first = next((ch for ch in q_norm if ch.isalnum()), "")
+        q_strength_nums = _extract_strength_nums(raw_strength)
 
         query_variants = [raw_name]
         if raw_strength:
@@ -250,24 +271,28 @@ class MedicationOcrService:
         best_match_id: Optional[UUID] = None
         best_score = 0.0
         best_first_char_ok = False
+        best_strength_conflict = False
         candidates_list: List[Dict[str, Any]] = []
 
         for drug in candidate_drugs:
             brand_target = drug.normalized_brand_name or drug.brand_name or ""
             generic_target = drug.generic_name or ""
+            drug_strength_nums = _extract_strength_nums(drug.strength)
+            strength_conflict = bool(q_strength_nums and drug_strength_nums and q_strength_nums != drug_strength_nums)
 
             scores: List[Tuple[float, str]] = []
             for qv in query_variants:
+                qv_fold = _fold_vi(qv)
                 if brand_target:
-                    scores.append((calculate_similarity(qv, brand_target), brand_target))
+                    scores.append((calculate_similarity(qv_fold, _fold_vi(brand_target)), brand_target))
                 if generic_target:
-                    scores.append((calculate_similarity(qv, generic_target), generic_target))
+                    scores.append((calculate_similarity(qv_fold, _fold_vi(generic_target)), generic_target))
 
             if not scores:
                 continue
 
             score, matched_target = max(scores, key=lambda item: item[0])
-            t_norm = matched_target.strip().lower()
+            t_norm = _fold_vi(matched_target.strip())
             t_first = next((ch for ch in t_norm if ch.isalnum()), "")
             first_char_ok = bool(q_first and t_first and q_first == t_first)
 
@@ -276,15 +301,28 @@ class MedicationOcrService:
                     "drug_id": str(drug.id),
                     "brand_name": drug.brand_name,
                     "generic_name": drug.generic_name,
+                    "strength": drug.strength,
                     "score": round(score, 3),
                 })
             if score > best_score:
                 best_score = score
                 best_match_id = drug.id
                 best_first_char_ok = first_char_ok
+                best_strength_conflict = strength_conflict
 
         candidates_list.sort(key=lambda item: item["score"], reverse=True)
-        if best_score >= 0.85 and (best_score >= 0.99 or best_first_char_ok):
+        ambiguous_tie = (
+            len(candidates_list) >= 2
+            and (candidates_list[0]["score"] - candidates_list[1]["score"]) < 0.05
+            and _fold_vi(candidates_list[0].get("generic_name") or "")
+            != _fold_vi(candidates_list[1].get("generic_name") or "")
+        )
+        if (
+            best_score >= 0.85
+            and (best_score >= 0.99 or best_first_char_ok)
+            and not best_strength_conflict
+            and not ambiguous_tie
+        ):
             resolution_status = "MATCHED"
             candidate_drug_id = best_match_id
         elif best_score >= 0.60:
@@ -532,6 +570,19 @@ class MedicationOcrService:
             if set(source_items_by_id.keys()) != set(source_ids):
                 raise HTTPException(status_code=422, detail="Mục OCR nguồn không thuộc tác vụ này")
 
+        from app.modules.health.models import MedicationCourses
+
+        linked_course = (
+            db.query(MedicationCourses.id)
+            .join(PrescriptionItems, MedicationCourses.prescription_item_id == PrescriptionItems.id)
+            .filter(PrescriptionItems.prescription_id == prescription.id)
+            .first()
+        )
+        if linked_course is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Đơn thuốc đã gắn với liệu trình uống thuốc, không thể ghi đè danh sách thuốc",
+            )
         db.query(PrescriptionItems).filter(PrescriptionItems.prescription_id == prescription.id).delete(synchronize_session=False)
         now = datetime.now(timezone.utc)
         for row in request.items:

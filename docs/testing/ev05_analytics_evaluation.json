@@ -1,0 +1,136 @@
+{
+  "task": "EV-05 (Kiểm chứng quy đổi đường huyết & Analytics M1 ngày/tuần/tháng)",
+  "generated_at": "2026-12-11T13:42:47.134798+00:00",
+  "git": {
+    "branch": "feat/m2-integration",
+    "commit": "141ed1debb199997d09885a7c760f9b3c91c8019"
+  },
+  "duration_s": 0.42,
+  "summary": {
+    "total_checks": 5,
+    "passed": 5,
+    "failed": 0,
+    "pass_rate": 1.0
+  },
+  "checks": [
+    {
+      "check_id": "EV-05-CONV",
+      "name": "Glucose mg/dL -> mmol/L conversion accuracy",
+      "passed": true,
+      "max_abs_error_mmol_l": 0.0,
+      "excluded_reasons": {
+        "UNKNOWN_UNIT": 1
+      },
+      "details": [
+        {
+          "input_mg_dl": 90.0,
+          "expected_mmol_l": 5.0,
+          "actual_mmol_l": 5.0,
+          "abs_error": 0.0,
+          "passed": true
+        },
+        {
+          "input_mg_dl": 108.0,
+          "expected_mmol_l": 6.0,
+          "actual_mmol_l": 6.0,
+          "abs_error": 0.0,
+          "passed": true
+        },
+        {
+          "input_mg_dl": 126.0,
+          "expected_mmol_l": 7.0,
+          "actual_mmol_l": 7.0,
+          "abs_error": 0.0,
+          "passed": true
+        },
+        {
+          "input_mg_dl": 180.0,
+          "expected_mmol_l": 10.0,
+          "actual_mmol_l": 10.0,
+          "abs_error": 0.0,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "check_id": "EV-05-DAY",
+      "name": "Daily bucketing across leap-year & Asia/Ho_Chi_Minh UTC+7 boundary",
+      "passed": true,
+      "buckets": [
+        [
+          "2020-02-28",
+          0,
+          null
+        ],
+        [
+          "2020-02-29",
+          1,
+          60.0
+        ],
+        [
+          "2020-03-01",
+          2,
+          90.0
+        ],
+        [
+          "2020-03-02",
+          0,
+          null
+        ]
+      ]
+    },
+    {
+      "check_id": "EV-05-WEEK",
+      "name": "Weekly ISO-Monday bucketing",
+      "passed": true,
+      "buckets": [
+        [
+          "2020-02-24",
+          3,
+          80.0
+        ],
+        [
+          "2020-03-02",
+          0,
+          null
+        ]
+      ]
+    },
+    {
+      "check_id": "EV-05-MONTH",
+      "name": "Monthly bucketing across Feb -> Mar",
+      "passed": true,
+      "buckets": [
+        [
+          "2020-02-01",
+          1,
+          60.0
+        ],
+        [
+          "2020-03-01",
+          2,
+          90.0
+        ]
+      ]
+    },
+    {
+      "check_id": "EV-05-BP",
+      "name": "Blood Pressure dual-series aggregation & incomplete reading exclusion",
+      "passed": true,
+      "bucket": {
+        "period_start": "2025-02-01",
+        "period_end": "2025-02-02",
+        "count": 2,
+        "average": 125.0,
+        "minimum": 120.0,
+        "maximum": 130.0,
+        "secondary_average": 83.0,
+        "secondary_minimum": 80.0,
+        "secondary_maximum": 86.0
+      },
+      "excluded_reasons": {
+        "INCOMPLETE_BLOOD_PRESSURE": 1
+      }
+    }
+  ]
+}

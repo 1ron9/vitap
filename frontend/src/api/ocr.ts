@@ -1,6 +1,14 @@
 import { authApi, mockMode } from '@/api/client'
 import { api, getCredentials } from '@/shared/api'
 
+export type OcrCandidate = {
+  drug_id: string
+  brand_name: string
+  generic_name?: string | null
+  strength?: string | null
+  score: number
+}
+
 export type OcrItem = {
   id: string
   item_order: number
@@ -12,6 +20,8 @@ export type OcrItem = {
   route?: string | null
   instructions?: string | null
   confidence?: number | null
+  candidate_drug_id?: string | null
+  candidates?: OcrCandidate[] | null
   resolution_status: string
 }
 
@@ -79,6 +89,7 @@ export async function processPrescriptionImage(
 
 export async function saveOcrReview(jobId: string, items: Array<{
   source_ocr_item_id?: string
+  selected_drug_id?: string
   item_order: number
   extracted_name: string
   extracted_strength?: string
@@ -93,5 +104,52 @@ export async function saveOcrReview(jobId: string, items: Array<{
   if (mockMode) throw new Error('OCR thật cần đặt VITE_USE_MOCK=false và khởi động lại frontend.')
   return api<{ prescription_id: string; saved_items: number; status: string }>(`/ocr-jobs/${jobId}/review`, {
     method: 'POST', body: JSON.stringify({ items }),
+  })
+}
+
+export type CatalogDrugHit = {
+  id: string
+  brand_name: string
+  generic_name?: string | null
+  strength?: string | null
+  dosage_form?: string | null
+}
+
+export async function searchCatalogDrugs(query: string, signal?: AbortSignal): Promise<CatalogDrugHit[]> {
+  if (mockMode || !query.trim()) return []
+  const params = new URLSearchParams({ q: query.trim(), page_size: '6' })
+  const page = await api<{ items: CatalogDrugHit[] }>(`/drugs?${params.toString()}`, { signal })
+  return page.items ?? []
+}
+
+export async function savePrescription(prescriptionId: string) {
+  if (mockMode) return null
+  return api<{ id: string; status: string }>(`/prescriptions/${prescriptionId}/save`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export type InteractionReportApi = {
+  pairs: Array<{
+    selection_a: string
+    selection_b: string
+    status: string
+    highest_severity?: string | null
+    findings: Array<{
+      severity: string
+      description: string
+      mechanism?: string | null
+      recommendation?: string | null
+    }>
+  }>
+}
+
+export async function checkDrugInteractions(
+  items: Array<{ selection_id: string; drug_id: string }>,
+): Promise<InteractionReportApi> {
+  return api<InteractionReportApi>('/interactions/check', {
+    method: 'POST',
+    body: JSON.stringify({ items }),
   })
 }
