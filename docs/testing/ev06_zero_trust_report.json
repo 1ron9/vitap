@@ -1,0 +1,202 @@
+{
+  "task": "EV-06 (Kiểm thử phân quyền & bảo mật Zero-Trust)",
+  "generated_at": "2026-12-09T07:23:02Z",
+  "git_branch": "feat/m3-chat-ui",
+  "git_commit": "7a7fc8478364049831aeebf7de93fb4c75c057c8",
+  "environment": {
+    "python": "3.14.10",
+    "pytest": "8.4.2",
+    "db": "sqlite:///./test.db (local unit/API suites) + live PostgreSQL 16 + pgvector (vitap-db-1, disposable vitap_test migrated via alembic upgrade head)"
+  },
+  "summary": {
+    "primary_sqlite_suites": {
+      "passed": 82,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 9.07
+    },
+    "supplemental_m1_ownership_suite": {
+      "passed": 52,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 3.59
+    },
+    "postgres_integration_suites": {
+      "passed": 17,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 6.64
+    },
+    "total_passed": 151,
+    "total_failed": 0,
+    "total_skipped": 0
+  },
+  "suites": [
+    {
+      "name": "tests/test_m0_auth.py",
+      "category": "primary_sqlite",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v",
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "Register, login, refresh token rotation, /me, and logout revocation lifecycle",
+        "Registration validation and mandatory consent acceptance",
+        "Long UTF-8 password hashing/verification round-trip",
+        "Guest vs authenticated User principal separation and token resolution"
+      ]
+    },
+    {
+      "name": "tests/test_foundation.py",
+      "category": "primary_sqlite",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v",
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "Validation error responses never echo plaintext passwords",
+        "Legacy unauthenticated stub endpoints are not exposed",
+        "Private storage rejects path traversal and deletes files idempotently",
+        "Revoked consent blocks internal AI service calls"
+      ]
+    },
+    {
+      "name": "tests/test_m1_authorization.py",
+      "category": "primary_sqlite",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v",
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "All 26 M1 health operations return 401 when unauthenticated",
+        "All 26 M1 health operations return 403 LOGIN_REQUIRED for Guest tokens before any resource access"
+      ]
+    },
+    {
+      "name": "tests/test_m2_ocr.py",
+      "category": "primary_sqlite",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v",
+      "passed": 19,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "OCR upload rejected (401) without principal; invalid MIME, empty, corrupt, and oversized images rejected",
+        "OCR job ownership boundary enforced across users/guests (no cross-tenant leakage)",
+        "User AI consent enforced before upload and Guest consent re-checked before queued model call",
+        "EXIF/GPS metadata stripped before private storage; expired/failed OCR images queued for private file deletion",
+        "LASA safety guard and provider non-silent-mock failure handling verified"
+      ]
+    },
+    {
+      "name": "tests/test_m2_prescriptions.py",
+      "category": "primary_sqlite",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v",
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "Saved reviewed prescriptions remain strictly private to their owner",
+        "Expired OCR/prescription drafts are hidden even from their owner"
+      ]
+    },
+    {
+      "name": "tests/unit/test_m3_milestone4.py",
+      "category": "primary_sqlite",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v",
+      "passed": 26,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "M3 chat endpoints enforce Zero-Trust ownership isolation, consent, and safety guardrails",
+        "M3 rate limiting strictly enforced at 5 requests per minute",
+        "Input guard blocks unsafe Vietnamese dose-change/stop queries while preserving legitimate medication questions",
+        "Output guard enforces medical safety even on ungrounded/parametric fallback",
+        "BGE reranker circuit breaker fast-fails and recovers cleanly"
+      ]
+    },
+    {
+      "name": "tests/test_m1_health.py",
+      "category": "supplemental_m1_ownership",
+      "command": "cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m1_health.py -v",
+      "passed": 52,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 3.59,
+      "key_assertions": [
+        "Cross-user ownership isolation on conditions, allergies, symptoms, entries, observations, and medication courses (returns 404/denies access)",
+        "Inactive users denied access to raw observations",
+        "AI personal health context permission (`allow_ai_health_context`) and service-layer authorization enforced",
+        "Guest and public access denied on all M1 health root routes"
+      ]
+    },
+    {
+      "name": "tests/integration/test_postgres.py",
+      "category": "postgres_integration",
+      "command": "cd vitap/backend && TEST_POSTGRES_URL=postgresql+psycopg2://vitap:<REDACTED>@127.0.0.1:5432/vitap_test .venv/bin/pytest tests/integration/ -v",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "Alembic migration head matches all 30 SQLAlchemy models and knowledge_chunks 768d vector column",
+        "PostgreSQL constraints, idempotent seed, auth tables, worker claim/delete/failure, cascade + vector index, and M2 accent/trigram search pass"
+      ]
+    },
+    {
+      "name": "tests/integration/test_m1_postgres.py",
+      "category": "postgres_integration",
+      "command": "cd vitap/backend && TEST_POSTGRES_URL=postgresql+psycopg2://vitap:<REDACTED>@127.0.0.1:5432/vitap_test .venv/bin/pytest tests/integration/ -v",
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "Phase A migration backfill, atomic rollback precision/cascade, raw observation pagination/time index, and persona seed pass on PostgreSQL",
+        "Dense analytics owner-time filter and concurrent declaration/observation/symptom PostgreSQL lock safety verified"
+      ]
+    },
+    {
+      "name": "tests/integration/test_m3_postgres.py",
+      "category": "postgres_integration",
+      "command": "cd vitap/backend && TEST_POSTGRES_URL=postgresql+psycopg2://vitap:<REDACTED>@127.0.0.1:5432/vitap_test .venv/bin/pytest tests/integration/ -v",
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": null,
+      "key_assertions": [
+        "Mounted M3 chat routes enforce consent, cross-user ownership isolation (404), and offline answers on live PostgreSQL",
+        "Offline seed repeatability, retrieval eligibility guard, and citation migration row numbering verified"
+      ]
+    }
+  ],
+  "postgres_integration_status": {
+    "status": "PASSED",
+    "docker_available": true,
+    "postgres_reachable": true,
+    "details": "Executed against live pgvector/pgvector:0.8.1-pg16 container (vitap-db-1) using a disposable migrated database vitap_test (alembic upgrade head exit=0). All 17 PostgreSQL integration tests passed in 6.64s, and vitap_test was dropped cleanly afterward."
+  },
+  "gaps_noted": [
+    {
+      "id": "AU-02",
+      "area": "Consent Revocation Endpoint",
+      "status": "PENDING_PR",
+      "details": "Service-level consent enforcement is verified (`test_revoked_consent_blocks_internal_ai_service`, `test_queued_ocr_rechecks_guest_consent_before_model_call`), but the user-facing revoke-consent HTTP endpoint is pending Trọng's PR."
+    },
+    {
+      "id": "PV-03",
+      "area": "Guest TTL Background Cleanup Job",
+      "status": "PENDING_PR",
+      "details": "Expired OCR/prescription draft hiding and private file deletion queueing are verified in unit tests, but the scheduled Guest session TTL background cleanup job is pending Trọng's PR."
+    }
+  ],
+  "artifacts": {
+    "report_json": "vitap/docs/testing/ev06_zero_trust_report.json",
+    "raw_log": "vitap/docs/testing/ev06_zero_trust_log.txt"
+  }
+}

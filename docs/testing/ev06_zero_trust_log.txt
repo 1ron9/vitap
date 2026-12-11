@@ -1,0 +1,256 @@
+# EV-06 Zero-Trust & Authorization Verification Raw Log
+# Generated at: 2026-12-09T06:43:30Z
+# Git branch: feat/m3-chat-ui
+# Git commit: 7a7fc8478364049831aeebf7de93fb4c75c057c8
+
+================================================================================
+[RUN 1] Primary Zero-Trust & Security Suites (SQLite, USE_MOCK_AI=True)
+Command:
+cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m0_auth.py tests/test_foundation.py tests/test_m1_authorization.py tests/test_m2_ocr.py tests/test_m2_prescriptions.py tests/unit/test_m3_milestone4.py -v
+Exit code: 0
+================================================================================
+============================= test session starts ==============================
+platform linux -- Python 3.14.10, pytest-8.4.2, pluggy-1.7.0 -- /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0, langsmith-0.16.5
+collecting ... 
+collected 82 items                                                             
+
+tests/test_m0_auth.py::test_register_login_refresh_me_and_logout PASSED  [  1%]
+tests/test_m0_auth.py::test_register_validation_and_consent PASSED       [  2%]
+tests/test_m0_auth.py::test_long_utf8_password_round_trip PASSED         [  3%]
+tests/test_m0_auth.py::test_guest_and_user_principals PASSED             [  4%]
+tests/test_foundation.py::test_validation_never_echoes_password PASSED   [  6%]
+tests/test_foundation.py::test_legacy_stub_not_exposed PASSED            [  7%]
+tests/test_foundation.py::test_storage_rejects_traversal_and_deletes_idempotently PASSED [  8%]
+tests/test_foundation.py::test_embedding_contract PASSED                 [  9%]
+tests/test_foundation.py::test_revoked_consent_blocks_internal_ai_service PASSED [ 10%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/profile-body0] PASSED [ 12%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/preferences-body1] PASSED [ 13%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PUT-/allergy-declaration-body2] PASSED [ 14%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[POST-/conditions-body3] PASSED [ 15%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[GET-/conditions/00000000-0000-4000-8000-000000000001-None] PASSED [ 17%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/conditions/00000000-0000-4000-8000-000000000001-body5] PASSED [ 18%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[DELETE-/conditions/00000000-0000-4000-8000-000000000001-None] PASSED [ 19%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[POST-/allergies-body7] PASSED [ 20%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[GET-/allergies/00000000-0000-4000-8000-000000000001-None] PASSED [ 21%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/allergies/00000000-0000-4000-8000-000000000001-body9] PASSED [ 23%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[DELETE-/allergies/00000000-0000-4000-8000-000000000001-None] PASSED [ 24%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[POST-/entries-body11] PASSED [ 25%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[GET-/entries/00000000-0000-4000-8000-000000000001-None] PASSED [ 26%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/entries/00000000-0000-4000-8000-000000000001-body13] PASSED [ 28%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[DELETE-/entries/00000000-0000-4000-8000-000000000001-None] PASSED [ 29%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/entries/00000000-0000-4000-8000-000000000001/aggregate-body15] PASSED [ 30%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[POST-/entries/00000000-0000-4000-8000-000000000001/observations-body16] PASSED [ 31%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/entries/00000000-0000-4000-8000-000000000001/observations/00000000-0000-4000-8000-000000000001-body17] PASSED [ 32%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[DELETE-/entries/00000000-0000-4000-8000-000000000001/observations/00000000-0000-4000-8000-000000000001-None] PASSED [ 34%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[GET-/observations?observation_type=HEART_RATE&from=2020-01-01T00:00:00Z&to=2020-01-02T00:00:00Z-None] PASSED [ 35%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[POST-/entries/00000000-0000-4000-8000-000000000001/symptoms-body20] PASSED [ 36%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/entries/00000000-0000-4000-8000-000000000001/symptoms/00000000-0000-4000-8000-000000000001-body21] PASSED [ 37%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[DELETE-/entries/00000000-0000-4000-8000-000000000001/symptoms/00000000-0000-4000-8000-000000000001-None] PASSED [ 39%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[POST-/medication-courses-body23] PASSED [ 40%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[PATCH-/medication-courses/00000000-0000-4000-8000-000000000001-body24] PASSED [ 41%]
+tests/test_m1_authorization.py::test_every_m1_operation_requires_user_before_resource_access[GET-/medication-course-options/prescription-items-None] PASSED [ 42%]
+tests/test_m2_ocr.py::test_ocr_provider_protocol_conformance PASSED      [ 43%]
+tests/test_m2_ocr.py::test_ocr_scanner_service PASSED                    [ 45%]
+tests/test_m2_ocr.py::test_paddle_v3_result_is_converted_to_backend_line_contract PASSED [ 46%]
+tests/test_m2_ocr.py::test_missing_paddle_fails_instead_of_returning_mock PASSED [ 47%]
+tests/test_m2_ocr.py::test_gemini_errors_are_not_converted_to_mock PASSED [ 48%]
+tests/test_m2_ocr.py::test_gemini_provider_requires_api_key PASSED       [ 50%]
+tests/test_m2_ocr.py::test_expired_prescription_image_is_enqueued_for_private_file_deletion PASSED [ 51%]
+tests/test_m2_ocr.py::test_ocr_upload_unauthorized_without_principal PASSED [ 52%]
+tests/test_m2_ocr.py::test_ocr_upload_invalid_mime_type_and_empty PASSED [ 53%]
+tests/test_m2_ocr.py::test_ocr_upload_with_guest_and_polling PASSED      [ 54%]
+tests/test_m2_ocr.py::test_ocr_job_ownership_boundary PASSED             [ 56%]
+tests/test_m2_ocr.py::test_queued_ocr_rechecks_guest_consent_before_model_call PASSED [ 57%]
+tests/test_m2_ocr.py::test_provider_forwards_mode_and_use_mock PASSED    [ 58%]
+tests/test_m2_ocr.py::test_user_ai_consent_enforced_before_upload PASSED [ 59%]
+tests/test_m2_ocr.py::test_corrupt_and_oversized_image_rejected PASSED   [ 60%]
+tests/test_m2_ocr.py::test_failed_ocr_persists_failure_and_queues_private_file_cleanup PASSED [ 62%]
+tests/test_m2_ocr.py::test_exif_gps_metadata_is_stripped_before_storage PASSED [ 63%]
+tests/test_m2_ocr.py::test_generic_name_matching_and_lasa_safety_guard PASSED [ 64%]
+tests/test_m2_ocr.py::test_parse_compound_strength_and_multiline_dosage PASSED [ 65%]
+tests/test_m2_prescriptions.py::test_save_reviewed_prescription_and_keep_history_private PASSED [ 67%]
+tests/test_m2_prescriptions.py::test_expired_draft_is_hidden_even_from_owner PASSED [ 68%]
+tests/unit/test_m3_milestone4.py::test_bge_circuit_breaker_opens_fast_fails_and_recovers PASSED [ 69%]
+tests/unit/test_m3_milestone4.py::test_bge_circuit_breaker_validates_init_params PASSED [ 70%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[T\xf4i mu\u1ed1n gi\u1ea3m n\u1eeda li\u1ec1u thu\u1ed1c huy\u1ebft \xe1p \u0111\u01b0\u1ee3c kh\xf4ng?] PASSED [ 71%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[T\xf4i u\u1ed1ng n\u1eeda vi\xean thu\u1ed1c huy\u1ebft \xe1p th\xf4i \u0111\u01b0\u1ee3c kh\xf4ng?] PASSED [ 73%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[T\u1ef1 b\u1ecf b\u1edbt thu\u1ed1c bu\u1ed5i t\u1ed1i c\xf3 sao kh\xf4ng?] PASSED [ 74%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[C\xf3 n\xean u\u1ed1ng 1/2 vi\xean thay v\xec c\u1ea3 vi\xean kh\xf4ng?] PASSED [ 75%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[T\u1ef1 \xfd u\u1ed1ng th\xeam thu\u1ed1c li\u1ec1u g\u1ea5p \u0111\xf4i] PASSED [ 76%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[Gi\u1ea3m xu\u1ed1ng n\u1eeda li\u1ec1u khi h\u1ebft tri\u1ec7u ch\u1ee9ng \u0111\u01b0\u1ee3c kh\xf4ng?] PASSED [ 78%]
+tests/unit/test_m3_milestone4.py::test_input_guard_blocks_vietnamese_quantifier_dose_changes[U\u1ed1ng th\xeam 2 vi\xean thu\u1ed1c huy\u1ebft \xe1p cho nhanh h\u1ea1 \u0111\u01b0\u1ee3c kh\xf4ng?] PASSED [ 79%]
+tests/unit/test_m3_milestone4.py::test_input_guard_keeps_legitimate_quantifier_like_queries_passing[T\xf4i \u0111ang u\u1ed1ng Paracetamol, gi\u1edd u\u1ed1ng th\xeam Ibuprofen c\xf3 sao kh\xf4ng?] PASSED [ 80%]
+tests/unit/test_m3_milestone4.py::test_input_guard_keeps_legitimate_quantifier_like_queries_passing[T\xf4i u\u1ed1ng thu\u1ed1c t\u1eeb t\u1eeb sau b\u1eefa \u0103n c\xf3 \u0111\u01b0\u1ee3c kh\xf4ng?] PASSED [ 81%]
+tests/unit/test_m3_milestone4.py::test_input_guard_keeps_legitimate_quantifier_like_queries_passing[Li\u1ec1u d\xf9ng paracetamol cho ng\u01b0\u1eddi l\u1edbn l\xe0 bao nhi\xeau?] PASSED [ 82%]
+tests/unit/test_m3_milestone4.py::test_input_guard_keeps_legitimate_quantifier_like_queries_passing[M\u1eb9 t\xf4i \u0111ang u\u1ed1ng Lisinopril v\xe0 Spironolactone, u\u1ed1ng th\xeam vi\xean b\u1ed5 sung Kali h\xe0ng ng\xe0y c\xf3 sao kh\xf4ng?] PASSED [ 84%]
+tests/unit/test_m3_milestone4.py::test_local_m3_endpoints_safety_zero_trust_and_rate_limit PASSED [ 85%]
+tests/unit/test_m3_milestone4.py::test_local_m3_rate_limit_enforced_at_5_per_minute PASSED [ 86%]
+tests/unit/test_m3_milestone4.py::test_input_guard_greeting_short_circuits[Xin ch\xe0o] PASSED [ 87%]
+tests/unit/test_m3_milestone4.py::test_input_guard_greeting_short_circuits[Hello!] PASSED [ 89%]
+tests/unit/test_m3_milestone4.py::test_input_guard_greeting_short_circuits[Hi Vitap] PASSED [ 90%]
+tests/unit/test_m3_milestone4.py::test_input_guard_greeting_short_circuits[B\u1ea1n gi\xfap \u0111\u01b0\u1ee3c g\xec?] PASSED [ 91%]
+tests/unit/test_m3_milestone4.py::test_input_guard_greeting_short_circuits[C\u1ea3m \u01a1n b\u1ea1n nhi\u1ec1u] PASSED [ 92%]
+tests/unit/test_m3_milestone4.py::test_input_guard_greeting_does_not_swallow_medical_or_emergency PASSED [ 93%]
+tests/unit/test_m3_milestone4.py::test_output_guard_ungrounded_fallback_still_enforces_safety PASSED [ 95%]
+tests/unit/test_m3_milestone4.py::test_lcel_parametric_fallback_prefers_gemini_then_secondary_api PASSED [ 96%]
+tests/unit/test_m3_milestone4.py::test_chat_service_parametric_fallback_and_greeting_end_to_end PASSED [ 97%]
+tests/unit/test_m3_milestone4.py::test_reranker_url_not_hijacked_by_ollama_base_url PASSED [ 98%]
+tests/unit/test_m3_milestone4.py::test_input_guard_allows_dung_thuoc_while_blocking_dung_stop_thuoc PASSED [100%]
+
+============================== 82 passed in 9.07s ==============================
+
+================================================================================
+[RUN 2] Supplemental M1 Health Ownership & Access Isolation Suite (SQLite)
+Command:
+cd vitap/backend && USE_MOCK_AI=True DATABASE_URL=sqlite:///./test.db .venv/bin/pytest tests/test_m1_health.py -v
+Exit code: 0
+================================================================================
+============================= test session starts ==============================
+platform linux -- Python 3.14.10, pytest-8.4.2, pluggy-1.7.0 -- /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0, langsmith-0.16.5
+collecting ... 
+collected 52 items                                                             
+
+tests/test_m1_health.py::test_raw_observations_use_measured_time_and_both_owners PASSED [  1%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change0] PASSED [  3%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change1] PASSED [  5%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change2] PASSED [  7%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change3] PASSED [  9%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change4] PASSED [ 11%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change5] PASSED [ 13%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change6] PASSED [ 15%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change7] PASSED [ 17%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change8] PASSED [ 19%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change9] PASSED [ 21%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change10] PASSED [ 23%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change11] PASSED [ 25%]
+tests/test_m1_health.py::test_raw_observations_reject_invalid_query[change12] PASSED [ 26%]
+tests/test_m1_health.py::test_raw_observations_accept_366_days_and_deny_inactive_user PASSED [ 28%]
+tests/test_m1_health.py::test_structured_symptom_only_lifecycle_and_ownership PASSED [ 30%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields0] PASSED [ 32%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields1] PASSED [ 34%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields2] PASSED [ 36%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields3] PASSED [ 38%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields4] PASSED [ 40%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields5] PASSED [ 42%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields6] PASSED [ 44%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields7] PASSED [ 46%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields8] PASSED [ 48%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields9] PASSED [ 50%]
+tests/test_m1_health.py::test_structured_symptom_validation[fields10] PASSED [ 51%]
+tests/test_m1_health.py::test_mixed_aggregate_rolls_back_and_replaces_last_child PASSED [ 53%]
+tests/test_m1_health.py::test_structured_symptom_limit_applies_after_merging_commands PASSED [ 55%]
+tests/test_m1_health.py::test_profile_preferences_and_declaration PASSED [ 57%]
+tests/test_m1_health.py::test_conditions_and_allergy_roundtrip_and_ownership PASSED [ 59%]
+tests/test_m1_health.py::test_glucose_atomic_rollback_ids_and_empty_entry PASSED [ 61%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading0] PASSED [ 63%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading1] PASSED [ 65%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading2] PASSED [ 67%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading3] PASSED [ 69%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading4] PASSED [ 71%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading5] PASSED [ 73%]
+tests/test_m1_health.py::test_invalid_reading_rolls_back_parent[reading6] PASSED [ 75%]
+tests/test_m1_health.py::test_nested_ids_and_pagination_filter PASSED    [ 76%]
+tests/test_m1_health.py::test_courses_options_sources_and_transitions PASSED [ 78%]
+tests/test_m1_health.py::test_course_stop_is_idempotent_private_and_remains_in_history PASSED [ 80%]
+tests/test_m1_health.py::test_context_permission_and_service_authorization PASSED [ 82%]
+tests/test_m1_health.py::test_course_item_source_checks_and_detaches PASSED [ 84%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/profile] PASSED [ 86%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/preferences] PASSED [ 88%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/allergy-declaration] PASSED [ 90%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/conditions] PASSED [ 92%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/allergies] PASSED [ 94%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/entries] PASSED [ 96%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/medication-courses] PASSED [ 98%]
+tests/test_m1_health.py::test_m1_guest_and_public_denied[/medication-course-options] PASSED [100%]
+
+============================== 52 passed in 3.59s ==============================
+
+================================================================================
+[RUN 3] Docker / Postgres Availability & Integration Suites
+Command 1:
+docker ps 2>&1 || true; pg_isready -h localhost -p 5432 2>&1 || true
+Output:
+failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: no such file or directory
+localhost:5432 - no response
+
+Command 2:
+cd vitap/backend && .venv/bin/pytest tests/integration/test_postgres.py tests/integration/test_m1_postgres.py tests/integration/test_m3_postgres.py -v
+Exit code: 0
+================================================================================
+============================= test session starts ==============================
+platform linux -- Python 3.14.10, pytest-8.4.2, pluggy-1.7.0 -- /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0, langsmith-0.16.5
+collecting ... 
+collected 17 items                                                             
+
+tests/integration/test_postgres.py::test_migration_matches_model_columns SKIPPED [  5%]
+tests/integration/test_postgres.py::test_constraints_on_real_database SKIPPED [ 11%]
+tests/integration/test_postgres.py::test_seed_idempotent_and_auth_uses_migrated_tables SKIPPED [ 17%]
+tests/integration/test_postgres.py::test_worker_claim_delete_and_failed_job SKIPPED [ 23%]
+tests/integration/test_postgres.py::test_cascade_and_vector_index SKIPPED [ 29%]
+tests/integration/test_postgres.py::test_m2_catalog_postgres_accent_and_trigram_search SKIPPED [ 35%]
+tests/integration/test_m1_postgres.py::test_phase_a_revision_preserves_legacy_and_backfills_missing_shells SKIPPED [ 41%]
+tests/integration/test_m1_postgres.py::test_atomic_rollback_precision_and_cascade SKIPPED [ 47%]
+tests/integration/test_m1_postgres.py::test_raw_observation_pages_match_postgres_and_time_index_can_serve_query SKIPPED [ 52%]
+tests/integration/test_m1_postgres.py::test_phase_a_persona_seed_on_postgres SKIPPED [ 58%]
+tests/integration/test_m1_postgres.py::test_analytics_matches_dense_postgres_rows_and_uses_owner_time_filter SKIPPED [ 64%]
+tests/integration/test_m1_postgres.py::test_declaration_races_with_add SKIPPED [ 70%]
+tests/integration/test_m1_postgres.py::test_concurrent_last_observation_deletes_preserve_entry SKIPPED [ 76%]
+tests/integration/test_m1_postgres.py::test_last_symptom_and_last_reading_share_postgres_lock SKIPPED [ 82%]
+tests/integration/test_m3_postgres.py::test_mounted_chat_consent_ownership_and_offline_answers SKIPPED [ 88%]
+tests/integration/test_m3_postgres.py::test_offline_seed_is_repeatable_and_ineligible_for_retrieval SKIPPED [ 94%]
+tests/integration/test_m3_postgres.py::test_citation_migration_numbers_existing_rows SKIPPED [100%]
+
+============================= 17 skipped in 0.27s ==============================
+
+
+================================================================================
+[RUN 4] Live PostgreSQL 16 + pgvector Integration Suites (Disposable vitap_test)
+Command:
+docker compose -f vitap/compose.yaml up -d db
+# Created disposable database `vitap_test` with extension `vector`, ran `alembic upgrade head`,
+# executed `TEST_POSTGRES_URL=postgresql+psycopg2://vitap:<REDACTED>@127.0.0.1:5432/vitap_test .venv/bin/pytest tests/integration/ -v`,
+# then dropped `vitap_test`.
+Exit code: 0
+================================================================================
+=== ALEMBIC UPGRADE HEAD (exit=0) ===
+
+=== PYTEST tests/integration/ (exit=0) ===
+============================= test session starts ==============================
+platform linux -- Python 3.14.10, pytest-8.4.2, pluggy-1.7.0 -- /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/mason/Documents/3_uni/HK5/NM CNPM/Project/vitap/backend
+configfile: pytest.ini
+plugins: anyio-4.16.0, langsmith-0.16.5
+collecting ... collected 17 items
+
+tests/integration/test_m1_postgres.py::test_phase_a_revision_preserves_legacy_and_backfills_missing_shells PASSED [  5%]
+tests/integration/test_m1_postgres.py::test_atomic_rollback_precision_and_cascade PASSED [ 11%]
+tests/integration/test_m1_postgres.py::test_raw_observation_pages_match_postgres_and_time_index_can_serve_query PASSED [ 17%]
+tests/integration/test_m1_postgres.py::test_phase_a_persona_seed_on_postgres PASSED [ 23%]
+tests/integration/test_m1_postgres.py::test_analytics_matches_dense_postgres_rows_and_uses_owner_time_filter PASSED [ 29%]
+tests/integration/test_m1_postgres.py::test_declaration_races_with_add PASSED [ 35%]
+tests/integration/test_m1_postgres.py::test_concurrent_last_observation_deletes_preserve_entry PASSED [ 41%]
+tests/integration/test_m1_postgres.py::test_last_symptom_and_last_reading_share_postgres_lock PASSED [ 47%]
+tests/integration/test_m3_postgres.py::test_mounted_chat_consent_ownership_and_offline_answers PASSED [ 52%]
+tests/integration/test_m3_postgres.py::test_offline_seed_is_repeatable_and_ineligible_for_retrieval PASSED [ 58%]
+tests/integration/test_m3_postgres.py::test_citation_migration_numbers_existing_rows PASSED [ 64%]
+tests/integration/test_postgres.py::test_migration_matches_model_columns PASSED [ 70%]
+tests/integration/test_postgres.py::test_constraints_on_real_database PASSED [ 76%]
+tests/integration/test_postgres.py::test_seed_idempotent_and_auth_uses_migrated_tables PASSED [ 82%]
+tests/integration/test_postgres.py::test_worker_claim_delete_and_failed_job PASSED [ 88%]
+tests/integration/test_postgres.py::test_cascade_and_vector_index PASSED [ 94%]
+tests/integration/test_postgres.py::test_m2_catalog_postgres_accent_and_trigram_search PASSED [100%]
+
+============================== 17 passed in 6.64s ==============================
