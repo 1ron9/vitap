@@ -10,6 +10,14 @@ from app.main import app
 from app.core.database import Base, get_db
 from app.core import model_registry
 from app.legacy.drug_models import Base as LegacyBase
+from app.shared.rate_limit import reset_rate_limits
+
+
+@pytest.fixture(autouse=True)
+def _clear_rate_limits():
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
 
 @pytest.fixture(scope="function")
 def db_session():

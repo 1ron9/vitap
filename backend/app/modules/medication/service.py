@@ -14,7 +14,7 @@ from app.integrations.storage import LocalPrivateStorage
 from app.modules.medication.prescriptions import owned_prescription
 from app.modules.auth.models import GuestSession, User
 from app.modules.auth.router import AuthError, Principal
-from app.modules.medication.models import Drugs, OcrJobItems, OcrJobs, PrescriptionItems, Prescriptions
+from app.modules.medication.models import AuditLogs, Drugs, OcrJobItems, OcrJobs, PrescriptionItems, Prescriptions
 from app.modules.medication.schemas import (
     OcrJobErrorDTO,
     OcrJobItemDTO,
@@ -30,7 +30,12 @@ from app.shared.principal import require_ai_consent
 from app.workers.models import BackgroundJob
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
 DEFAULT_DRAFT_TTL_HOURS = 24
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _to_utc(value: Optional[datetime]) -> Optional[datetime]:
@@ -38,6 +43,11 @@ def _to_utc(value: Optional[datetime]) -> Optional[datetime]:
         return None
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
+def _truncate(value: Optional[str], max_len: int) -> Optional[str]:
+    if not value:
+        return None
+    text = value.strip()
+    return text[:max_len] if text else None
 
 def _to_item_dto(item: OcrJobItems) -> OcrJobItemDTO:
     return OcrJobItemDTO(
@@ -100,19 +110,29 @@ class MedicationOcrService:
             with Image.open(io.BytesIO(image_bytes)) as img:
                 if img.format != expected_format:
                     raise HTTPException(status_code=415, detail="Định dạng tệp không khớp (chỉ nhận JPEG/PNG)")
+                if img.width * img.height > MAX_IMAGE_PIXELS:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="INVALID_IMAGE: Độ phân giải ảnh quá lớn (tối đa 25 MP)",
+                    )
                 img.load()
                 oriented = ImageOps.exif_transpose(img)
+                if oriented.mode == "P" or "A" in oriented.getbands():
+                    rgba = oriented.convert("RGBA")
+                    rgb_img = Image.new("RGB", rgba.size, (255, 255, 255))
+                    rgb_img.paste(rgba, mask=rgba.getchannel("A"))
+                else:
+                    rgb_img = oriented.convert("RGB")
+                clean_img = Image.fromarray(np.asarray(rgb_img))
                 out = io.BytesIO()
                 if expected_format == "JPEG":
-                    clean_img = Image.fromarray(np.asarray(oriented.convert("RGB")))
                     clean_img.save(out, format="JPEG", quality=95)
                 else:
-                    clean_img = Image.fromarray(np.asarray(oriented))
                     clean_img.save(out, format="PNG")
                 sanitized_bytes = out.getvalue()
         except HTTPException:
             raise
-        except (UnidentifiedImageError, OSError, ValueError):
+        except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
             raise HTTPException(status_code=422, detail="INVALID_IMAGE: Tệp ảnh bị hỏng hoặc không thể giải mã")
 
         return mime_type, sanitized_bytes
@@ -130,6 +150,7 @@ class MedicationOcrService:
         if not cleaned:
             return []
 
+        escaped = _escape_like(cleaned)
         dialect = db.bind.dialect.name if db.bind is not None else ""
         if dialect == "postgresql":
             sim_brand = func.similarity(func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), cleaned)
@@ -141,8 +162,8 @@ class MedicationOcrService:
                     or_(
                         sim_brand >= 0.3,
                         sim_generic >= 0.3,
-                        Drugs.brand_name.ilike(f"%{cleaned}%"),
-                        Drugs.generic_name.ilike(f"%{cleaned}%"),
+                        Drugs.brand_name.ilike(f"%{escaped}%", escape="\\"),
+                        Drugs.generic_name.ilike(f"%{escaped}%", escape="\\"),
                     )
                 )
                 .order_by(best_sim.desc(), Drugs.brand_name.asc())
@@ -156,19 +177,20 @@ class MedicationOcrService:
 
         tokens = [t for t in cleaned.replace("-", " ").replace(".", " ").split() if len(t) >= 2]
         primary_tok = tokens[0] if tokens else cleaned
+        escaped_primary = _escape_like(primary_tok)
         tier1_filters = [
-            Drugs.normalized_brand_name.ilike(f"{cleaned}%"),
-            Drugs.brand_name.ilike(f"{cleaned}%"),
-            Drugs.generic_name.ilike(f"{cleaned}%"),
-            Drugs.normalized_brand_name.ilike(f"%{cleaned}%"),
-            Drugs.brand_name.ilike(f"%{cleaned}%"),
-            Drugs.generic_name.ilike(f"%{cleaned}%"),
+            Drugs.normalized_brand_name.ilike(f"{escaped}%", escape="\\"),
+            Drugs.brand_name.ilike(f"{escaped}%", escape="\\"),
+            Drugs.generic_name.ilike(f"{escaped}%", escape="\\"),
+            Drugs.normalized_brand_name.ilike(f"%{escaped}%", escape="\\"),
+            Drugs.brand_name.ilike(f"%{escaped}%", escape="\\"),
+            Drugs.generic_name.ilike(f"%{escaped}%", escape="\\"),
         ]
         if primary_tok and primary_tok != cleaned:
             tier1_filters.extend([
-                Drugs.normalized_brand_name.ilike(f"{primary_tok}%"),
-                Drugs.brand_name.ilike(f"{primary_tok}%"),
-                Drugs.generic_name.ilike(f"{primary_tok}%"),
+                Drugs.normalized_brand_name.ilike(f"{escaped_primary}%", escape="\\"),
+                Drugs.brand_name.ilike(f"{escaped_primary}%", escape="\\"),
+                Drugs.generic_name.ilike(f"{escaped_primary}%", escape="\\"),
             ])
 
         for drug in db.query(Drugs).filter(or_(*tier1_filters)).limit(50).all():
@@ -192,10 +214,10 @@ class MedicationOcrService:
         for g in grams:
             if not g:
                 continue
-            pattern = f"%{g}%"
-            filters.append(Drugs.normalized_brand_name.ilike(pattern))
-            filters.append(Drugs.brand_name.ilike(pattern))
-            filters.append(Drugs.generic_name.ilike(pattern))
+            pattern = f"%{_escape_like(g)}%"
+            filters.append(Drugs.normalized_brand_name.ilike(pattern, escape="\\"))
+            filters.append(Drugs.brand_name.ilike(pattern, escape="\\"))
+            filters.append(Drugs.generic_name.ilike(pattern, escape="\\"))
 
         if filters and len(results) < 100:
             for drug in db.query(Drugs).filter(or_(*filters)).limit(100 - len(results)).all():
@@ -267,7 +289,7 @@ class MedicationOcrService:
             candidate_drug_id = best_match_id
         elif best_score >= 0.60:
             resolution_status = "AMBIGUOUS"
-            candidate_drug_id = best_match_id
+            candidate_drug_id = None
         else:
             resolution_status = "UNRESOLVED_DRUG"
             candidate_drug_id = None
@@ -279,6 +301,7 @@ class MedicationOcrService:
         image_bytes: bytes,
         principal: Principal,
         db: Session,
+        ip_address: Optional[str] = None,
     ) -> PrescriptionUploadResponse:
         """Persist an image and enqueue durable OCR work."""
         self.verify_ocr_consent(principal, db)
@@ -288,8 +311,9 @@ class MedicationOcrService:
         now = datetime.now(timezone.utc)
         is_user = principal.kind.upper() == "USER"
         is_guest = principal.kind.upper() == "GUEST"
-        expires_at = now + timedelta(hours=DEFAULT_DRAFT_TTL_HOURS)
+        expires_at: Optional[datetime] = None
         if is_guest:
+            expires_at = now + timedelta(hours=DEFAULT_DRAFT_TTL_HOURS)
             guest_session = db.get(GuestSession, principal.id)
             if guest_session and guest_session.expires_at:
                 expires_at = min(expires_at, _to_utc(guest_session.expires_at))
@@ -330,6 +354,15 @@ class MedicationOcrService:
                 payload={"ocr_job_id": str(ocr_job.id)},
                 status="PENDING",
             ))
+            db.add(AuditLogs(
+                user_id=principal.id if is_user else None,
+                guest_session_id=principal.id if is_guest else None,
+                action="OCR_UPLOAD",
+                resource_type="prescription",
+                resource_id=prescription.id,
+                ip_address=ip_address,
+                created_at=now,
+            ))
             db.commit()
         except Exception:
             db.rollback()
@@ -346,9 +379,10 @@ class MedicationOcrService:
             items=[],
         )
 
+
     def process_ocr_job(self, ocr_job_id: UUID, db: Session) -> None:
         """Run one queued OCR job. Safe to retry after a worker lease expires."""
-        job = db.get(OcrJobs, ocr_job_id)
+        job = db.query(OcrJobs).filter(OcrJobs.id == ocr_job_id).with_for_update().first()
         if job is None:
             raise ValueError("OCR_JOB_NOT_FOUND")
         if job.status == "COMPLETED":
@@ -376,8 +410,12 @@ class MedicationOcrService:
         # OCR must always process the uploaded image; global demo AI settings never
         # substitute fixture output for a user's prescription.
         parsed = extract_full_prescription(image_bytes, mode=settings.OCR_MODE, use_mock=False)
+        if parsed.model_name:
+            job.model_name = _truncate(parsed.model_name, 100)
+        if parsed.model_version:
+            job.model_version = _truncate(parsed.model_version, 100)
         prescription.raw_ocr_text = parsed.raw_text
-        prescription.healthcare_facility = parsed.facility_name
+        prescription.healthcare_facility = _truncate(parsed.facility_name, 255)
 
         confidences: List[float] = []
         for idx, med in enumerate(parsed.medications):
@@ -385,24 +423,30 @@ class MedicationOcrService:
             confidences.append(med_conf)
             candidate_drug_id, resolution_status, top_candidates = self._resolve_drug_entity(med, db)
 
-            dosage = f"{med.quantity} {med.unit}" if med.quantity and med.unit else med.unit
+            dosage = (
+                f"{med.quantity} {med.unit}"
+                if med.quantity and med.unit
+                else (str(med.quantity) if med.quantity else med.unit)
+            )            
             db.add(OcrJobItems(
                 id=uuid4(),
                 ocr_job_id=job.id,
                 item_order=idx + 1,
-                extracted_name=med.drug_name,
-                extracted_strength=med.strength,
+                extracted_name=_truncate(med.drug_name, 255) or "",
+                extracted_strength=_truncate(med.strength, 100),
                 extracted_dosage=dosage,
                 instructions=med.instructions,
                 confidence=med_conf,
+                bounding_box=med.bbox,
                 candidate_drug_id=candidate_drug_id,
                 resolution_status=resolution_status,
+                field_confidences=med.field_confidences,
                 candidates=top_candidates or None,
                 created_at=datetime.now(timezone.utc),
             ))
 
         job.status = "COMPLETED"
-        job.confidence = round(sum(confidences) / len(confidences), 4) if confidences else 1.0
+        job.confidence = round(sum(confidences) / len(confidences), 4) if confidences else 0.0
         job.completed_at = datetime.now(timezone.utc)
         prescription.status = "PENDING_REVIEW"
         prescription.updated_at = datetime.now(timezone.utc)
@@ -441,7 +485,14 @@ class MedicationOcrService:
             items=items_dto,
         )
 
-    def save_ocr_review(self, job_id: UUID, principal: Principal, request: OcrReviewRequest, db: Session) -> OcrReviewResponse:
+    def save_ocr_review(
+        self,
+        job_id: UUID,
+        principal: Principal,
+        request: OcrReviewRequest,
+        db: Session,
+        ip_address: Optional[str] = None,
+    ) -> OcrReviewResponse:
         job = db.get(OcrJobs, job_id)
         if job is None:
             raise HTTPException(status_code=404, detail="Không tìm thấy tác vụ OCR")
@@ -476,6 +527,11 @@ class MedicationOcrService:
                 raise HTTPException(status_code=422, detail="Tên thuốc không được để trống")
             if row.unresolved:
                 drug_id, resolution_status = None, "UNRESOLVED_DRUG"
+            elif row.selected_drug_id is not None:
+                selected_drug = db.get(Drugs, row.selected_drug_id)
+                if selected_drug is None:
+                    raise HTTPException(status_code=422, detail="Thuốc được chọn không tồn tại trong danh mục")
+                drug_id, resolution_status = selected_drug.id, "MATCHED"
             else:
                 drug_id, resolution_status, _ = self._resolve_drug_entity(
                     MedicationItem(
@@ -525,5 +581,14 @@ class MedicationOcrService:
             ))
         prescription.status = "PENDING_REVIEW"
         prescription.updated_at = now
+        db.add(AuditLogs(
+            user_id=principal.id if kind == "USER" else None,
+            guest_session_id=principal.id if kind == "GUEST" else None,
+            action="OCR_REVIEW",
+            resource_type="prescription",
+            resource_id=prescription.id,
+            ip_address=ip_address,
+            created_at=now,
+        ))
         db.commit()
         return OcrReviewResponse(prescription_id=prescription.id, saved_items=len(request.items), status=prescription.status)

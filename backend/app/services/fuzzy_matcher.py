@@ -19,8 +19,6 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 
-from app.models.drug_models import BrandName, ActiveIngredient
-
 class MatchCandidate(BaseModel):
     drug_id: int
     name: str
@@ -60,9 +58,10 @@ def calculate_similarity(s1: str, s2: str) -> float:
 
 def match_drug_name(query: str, db: Session, limit: int = 5) -> FuzzyMatchResult:
     """
-    So khớp chuỗi `query` với toàn bộ BrandName và ActiveIngredient trong CSDL.
-    Trả về cấu trúc FuzzyMatchResult phục vụ xác nhận đơn thuốc.
+    Legacy helper (giữ lại cho test_fuzzy_matcher.py); không dùng trong runtime M2 v3.1.
     """
+    from app.models.drug_models import ActiveIngredient, BrandName
+
     query_clean = clean_drug_name(query)
     if not query_clean:
         return FuzzyMatchResult(raw_query=query, match_status="UNMATCHED")

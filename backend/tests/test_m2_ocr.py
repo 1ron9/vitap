@@ -120,7 +120,7 @@ def test_expired_prescription_image_is_enqueued_for_private_file_deletion(db_ses
     from app.workers import runner
 
     prescription = Prescriptions(
-        id=uuid4(), is_guest=False, original_file_url="a" * 32,
+        id=uuid4(), is_guest=True, original_file_url="a" * 32,
         status="PENDING_REVIEW", expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
     )
     db_session.add(prescription)
@@ -542,7 +542,7 @@ def test_generic_name_matching_and_lasa_safety_guard(db_session):
         db_session,
     )
     assert lasa_status == "AMBIGUOUS"
-    assert lasa_id == flucofast.id
+    assert lasa_id is None
     assert len(lasa_cands) == 1
 
 
@@ -569,3 +569,288 @@ def test_parse_compound_strength_and_multiline_dosage():
     assert parsed.medications[1].quantity == 20
     assert "Tối 2 Viên" in (parsed.medications[1].instructions or "")
     assert "Cộng khoản" not in (parsed.medications[1].instructions or "")
+
+def test_m2_01_to_07_parser_bugfixes():
+    from app.services.ocr.extraction import parse_medication_line, parse_ocr_lines_to_prescription
+
+    # M2-01: không cắt "2 giọt" / "5 gói" thành "2g" / "5g"
+    assert parse_medication_line("1. Siro ho - 2 giọt/ngày").strength is None
+    assert parse_medication_line("1. Smecta - 5 gói").strength is None
+
+    # M2-02: hàm lượng phối hợp "500/125mg"
+    m2 = parse_medication_line("1. Augmentin 500/125mg - SL: 10 viên")
+    assert m2.drug_name == "Augmentin"
+    assert m2.strength == "500/125mg"
+
+    # M2-03: không đọc nhầm "Sáng 1 viên, Chiều 1 viên" thành quantity=1
+    m3 = parse_medication_line("1. Panadol 500mg - Sáng 1 viên, Chiều 1 viên")
+    assert m3.quantity is None
+    assert m3.unit is None
+
+    # M2-04: "SL: 0 viên" không crash ValidationError(ge=1)
+    m4 = parse_medication_line("1. Panadol 500mg - SL: 0 viên")
+    assert m4.quantity is None
+
+    # M2-05: địa chỉ, tuổi, lời dặn đánh số không thành thuốc giả
+    rx = parse_ocr_lines_to_prescription([
+        {"text": "123 Nguyễn Văn Cừ", "confidence": 0.9},
+        {"text": "35 tuổi", "confidence": 0.9},
+        {"text": "1. Panadol 500mg - SL: 10 viên", "confidence": 0.95},
+        {"text": "Lời dặn:", "confidence": 0.95},
+        {"text": "1. Kiêng đồ cay", "confidence": 0.9},
+        {"text": "2. Uống nhiều nước", "confidence": 0.9},
+    ])
+    assert [m.drug_name for m in rx.medications] == ["Panadol"]
+
+    # M2-06 & M2-07: giữ ngoặc hoạt chất, tách dấu "-", không vứt extra_parts
+    m67 = parse_medication_line("1. Augmentin (Amoxicillin + Clavulanic) 625mg- SL: 10 viên - Uống sau ăn")
+    assert m67.drug_name == "Augmentin (Amoxicillin + Clavulanic)"
+    assert m67.strength == "625mg"
+    assert m67.quantity == 10
+    assert m67.instructions == "Uống sau ăn"
+
+    m6b = parse_medication_line("1. Omeprazole 20mg (uống trước ăn) - Sáng 1 viên")
+    assert "uống trước ăn" in (m6b.instructions or "")
+    assert "Sáng 1 viên" in (m6b.instructions or "")
+
+
+def test_m2_08_09_process_ocr_job_edge_cases(client, db_session, tmp_path, monkeypatch):
+    from app.integrations.storage import LocalPrivateStorage
+    from app.modules.medication import router as med_router, service as med_service
+    from app.services.ocr.schemas import MedicationItem, PrescriptionData
+
+    storage = LocalPrivateStorage(str(tmp_path))
+    monkeypatch.setattr(med_router.ocr_service, "storage", storage)
+    token = create_test_guest(client)
+
+    # Case 1 (M2-08): 0 thuốc -> job.confidence phải là 0.0 (không phải 1.0)
+    monkeypatch.setattr(
+        med_service,
+        "extract_full_prescription",
+        lambda *a, **kw: PrescriptionData(raw_text="blank", medications=[]),
+    )
+    res_empty = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"X-Guest-Token": token},
+        files={"image_file": ("empty.jpg", make_dummy_jpeg(), "image/jpeg")},
+    )
+    job_empty_id = UUID(res_empty.json()["job_id"])
+    med_router.ocr_service.process_ocr_job(job_empty_id, db_session)
+    assert float(db_session.get(OcrJobs, job_empty_id).confidence) == 0.0
+
+    # Case 2 (M2-08 + M2-09): unit=None vẫn giữ quantity="10"; chuỗi dài bị cắt <= 255/100
+    monkeypatch.setattr(
+        med_service,
+        "extract_full_prescription",
+        lambda *a, **kw: PrescriptionData(
+            facility_name="F" * 300,
+            raw_text="raw",
+            medications=[MedicationItem(drug_name="D" * 300, strength="S" * 150, quantity=10, unit=None)],
+        ),
+    )
+    res_long = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"X-Guest-Token": token},
+        files={"image_file": ("long.jpg", make_dummy_jpeg(), "image/jpeg")},
+    )
+    job_long_id = UUID(res_long.json()["job_id"])
+    med_router.ocr_service.process_ocr_job(job_long_id, db_session)
+
+    job_long = db_session.get(OcrJobs, job_long_id)
+    rx_long = db_session.get(Prescriptions, job_long.prescription_id)
+    item = db_session.query(OcrJobItems).filter_by(ocr_job_id=job_long_id).one()
+    assert len(rx_long.healthcare_facility) == 255
+    assert len(item.extracted_name) == 255
+    assert len(item.extracted_strength) == 100
+    assert item.extracted_dosage == "10"
+
+
+def test_m2_24_25_png_palette_and_pixel_bomb_rejection(monkeypatch):
+    from starlette.exceptions import HTTPException
+    from app.modules.medication import service as med_service
+
+    # M2-25: PNG mode="P" (red palette) must not turn black after sanitize
+    pal_img = Image.new("P", (8, 8))
+    pal_img.putpalette([255, 0, 0] + [0] * (256 * 3 - 3))
+    buf = io.BytesIO()
+    pal_img.save(buf, format="PNG")
+    mime, sanitized = med_service.MedicationOcrService.sanitize_image_bytes(buf.getvalue())
+    assert mime == "image/png"
+    with Image.open(io.BytesIO(sanitized)) as out:
+        assert out.mode == "RGB"
+        assert out.getpixel((0, 0)) == (255, 0, 0)
+
+    # M2-24: Oversized pixel dimensions rejected with 422 before full decode
+    monkeypatch.setattr(med_service, "MAX_IMAGE_PIXELS", 100)
+    big_buf = io.BytesIO()
+    Image.new("RGB", (20, 20), color=(255, 255, 255)).save(big_buf, format="PNG")
+    with pytest.raises(HTTPException) as exc_info:
+        med_service.MedicationOcrService.sanitize_image_bytes(big_buf.getvalue())
+    assert exc_info.value.status_code == 422
+
+
+def test_m2_18_ilike_wildcard_escape(db_session):
+    from app.modules.medication.service import MedicationOcrService
+
+    db_session.add(
+        Drugs(
+            id=uuid4(),
+            brand_name="Panadol Extra",
+            normalized_brand_name="panadol extra",
+            generic_name="Paracetamol",
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+    db_session.commit()
+    # Wildcard-only input must not match every drug in the catalog
+    assert MedicationOcrService._query_candidate_drugs(db_session, "%%%") == []
+    assert MedicationOcrService._query_candidate_drugs(db_session, "___") == []
+
+
+def test_chg04_user_vs_guest_ttl_and_runner_guest_filter(client, db_session, tmp_path, monkeypatch):
+    from app.integrations.storage import LocalPrivateStorage
+    from app.modules.auth.models import User, UserConsent
+    from app.core.security import create_access_token, get_password_hash
+    from app.modules.medication import router as med_router
+    from app.workers import runner
+
+    storage = LocalPrivateStorage(str(tmp_path))
+    monkeypatch.setattr(med_router.ocr_service, "storage", storage)
+
+    # Create USER with AI consent
+    now = datetime.now(timezone.utc)
+    user = User(
+        id=uuid4(),
+        email="ttl-user@vitap.vn",
+        password_hash=get_password_hash("StrongPass123!"),
+        role="USER",
+        status="ACTIVE",
+        created_at=now,
+    )
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(UserConsent(
+        id=uuid4(),
+        user_id=user.id,
+        consent_version="health-ai-v1",
+        scope="HEALTH_DATA_AND_AI_PROCESSING",
+        is_accepted=True,
+        consented_at=now,
+    ))
+    db_session.commit()
+
+    access = create_access_token({"sub": str(user.id), "role": "USER"})
+    res_user = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"Authorization": f"Bearer {access}"},
+        files={"image_file": ("u.jpg", make_dummy_jpeg(), "image/jpeg")},
+    )
+    assert res_user.status_code == 202
+    assert res_user.json()["expires_at"] is None
+
+    # Guest upload still gets 24h expires_at
+    guest_token = create_test_guest(client)
+    res_guest = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"X-Guest-Token": guest_token},
+        files={"image_file": ("g.jpg", make_dummy_jpeg(), "image/jpeg")},
+    )
+    assert res_guest.status_code == 202
+    assert res_guest.json()["expires_at"] is not None
+
+    # Even if a USER prescription has a past expires_at, runner must NOT purge it (only is_guest=True)
+    user_rx = db_session.get(Prescriptions, UUID(res_user.json()["prescription_id"]))
+    user_rx.expires_at = now - timedelta(hours=2)
+    db_session.query(OcrJobs).filter_by(prescription_id=user_rx.id).update({"status": "COMPLETED"})
+    db_session.commit()
+
+    monkeypatch.setattr(runner, "SessionLocal", lambda: db_session)
+    monkeypatch.setattr(db_session, "close", lambda: None)
+    runner._queue_expired_prescription_files()
+    db_session.refresh(user_rx)
+    assert user_rx.original_file_url is not None
+
+
+def test_chg05_rate_limit_proxy_ip_and_audit_logs(client, db_session, tmp_path, monkeypatch):
+    from app.core.config import settings
+    from app.integrations.storage import LocalPrivateStorage
+    from app.modules.medication import router as med_router
+    from app.modules.medication.models import AuditLogs
+
+    storage = LocalPrivateStorage(str(tmp_path))
+    monkeypatch.setattr(med_router.ocr_service, "storage", storage)
+    monkeypatch.setattr(settings, "GUEST_SESSION_RATE_LIMIT_PER_MINUTE", 2)
+
+    headers_a = {"X-Forwarded-For": "203.0.113.10, 10.0.0.1"}
+    headers_b = {"X-Forwarded-For": "203.0.113.20"}
+    body = {"consent_accepted": True, "consent_version": "guest-processing-v1"}
+
+    assert client.post("/api/v1/guest-sessions", json=body, headers=headers_a).status_code == 201
+    assert client.post("/api/v1/guest-sessions", json=body, headers=headers_a).status_code == 201
+    limited = client.post("/api/v1/guest-sessions", json=body, headers=headers_a)
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
+    assert limited.json()["error"]["code"] == "RATE_LIMITED"
+    # Different proxied client IP is NOT blocked
+    res_b = client.post("/api/v1/guest-sessions", json=body, headers=headers_b)
+    assert res_b.status_code == 201
+
+    # OCR upload records AuditLogs with proxied IP
+    up = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"X-Guest-Token": res_b.json()["guest_token"], **headers_b},
+        files={"image_file": ("a.jpg", make_dummy_jpeg(), "image/jpeg")},
+    )
+    assert up.status_code == 202
+    audit = db_session.query(AuditLogs).filter_by(action="OCR_UPLOAD").one()
+    assert audit.ip_address == "203.0.113.20"
+
+
+def test_m2_16_bbox_merge_and_m2_20_mini_importer(db_session, tmp_path):
+    from app.services.ocr.extraction import parse_ocr_lines_to_prescription
+    from data_seed.import_m2_v1 import import_m2_dataset
+
+    # M2-16: merged bbox from PaddleOCR polygon lines
+    parsed = parse_ocr_lines_to_prescription([
+        {"text": "1. Panadol 500mg", "confidence": 0.95, "bbox": [[10, 20], [110, 20], [110, 40], [10, 40]]},
+        {"text": "SL: 10 Viên", "confidence": 0.90, "bbox": [[12, 45], [90, 45], [90, 65], [12, 65]]},
+    ])
+    assert len(parsed.medications) == 1
+    assert parsed.medications[0].bbox == {"x": 10.0, "y": 20.0, "width": 100.0, "height": 45.0}
+    assert parsed.medications[0].field_confidences == {"overall": 0.925}
+
+    # M2-20: idempotent importer handles truncation, null amount/unit, and canonical DDI order
+    (tmp_path / "sources.json").write_text(
+        '{"sources":[{"source_id":"s1","source_name":"DAV","source_version":"1.0"}]}',
+        encoding="utf-8",
+    )
+    (tmp_path / "ingredients.csv").write_text(
+        "external_id,inn_name\ninn:1,Clopidogrel\ninn:2,Omeprazole\n",
+        encoding="utf-8",
+    )
+    long_brand = "B" * 300
+    (tmp_path / "drugs.csv").write_text(
+        f"external_id,brand_name,dosage_form,manufacturer,origin_country,registration_number,source_id\n"
+        f"d:1,{long_brand},{'F'*120},{'M'*300},VN,REG1,s1\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "drug_ingredients.csv").write_text(
+        "drug_external_id,ingredient_external_id,strength_raw,amount,unit\n"
+        "d:1,inn:1,75mg,,\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "ddi_rules.csv").write_text(
+        "external_id,ingredient_a_external_id,ingredient_b_external_id,severity,description,mechanism,recommendation,source_id\n"
+        "r:1,inn:2,inn:1,MAJOR,Test DDI,,,s1\n",
+        encoding="utf-8",
+    )
+    first = import_m2_dataset(db_session, tmp_path)
+    assert first["drugs"] == 1
+    assert first["drug_ingredients"] == 1
+    assert first["ddi_rules"] == 1
+    assert first["truncated_brand_name"] == 1
+    # Re-run is idempotent (0 new rows)
+    second = import_m2_dataset(db_session, tmp_path)
+    assert second.get("drugs", 0) == 0
+    assert second.get("ddi_rules", 0) == 0
+

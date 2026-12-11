@@ -55,14 +55,15 @@ class PrescriptionUploadResponse(BaseModel):
 class OcrReviewItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_ocr_item_id: Optional[UUID] = None
+    selected_drug_id: Optional[UUID] = None
     item_order: int = Field(ge=1)
     extracted_name: str = Field(min_length=1, max_length=255)
     extracted_strength: Optional[str] = Field(default=None, max_length=100)
-    extracted_dosage: Optional[str] = None
+    extracted_dosage: Optional[str] = Field(default=None, max_length=255)
     frequency: Optional[str] = Field(default=None, max_length=255)
     duration_days: Optional[int] = Field(default=None, ge=0)
     route: Optional[str] = Field(default=None, max_length=100)
-    instructions: Optional[str] = None
+    instructions: Optional[str] = Field(default=None, max_length=2000)
     confidence: Optional[float] = Field(default=None, ge=0, le=1)
     unresolved: bool = False
 

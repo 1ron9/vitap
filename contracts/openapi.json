@@ -3444,6 +3444,7 @@
           "extracted_dosage": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -3485,6 +3486,7 @@
           "instructions": {
             "anyOf": [
               {
+                "maxLength": 2000,
                 "type": "string"
               },
               {
@@ -3509,6 +3511,18 @@
               }
             ],
             "title": "Route"
+          },
+          "selected_drug_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Drug Id"
           },
           "source_ocr_item_id": {
             "anyOf": [
@@ -6029,6 +6043,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Quá nhiều yêu cầu tạo phiên Guest"
           }
         },
         "summary": "Create Guest Session",
@@ -11287,6 +11304,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Quá nhiều yêu cầu OCR"
           }
         },
         "summary": "Upload ảnh đơn thuốc và chạy nhận dạng OCR/VLM",

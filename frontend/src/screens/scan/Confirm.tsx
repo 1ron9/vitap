@@ -77,17 +77,22 @@ export function Confirm({ state, jobId, image, onChange, onSaveFailed, onDone, e
     setSaving(true)
     try {
       if (jobId) {
-        await saveOcrReview(jobId, rows.map((row, index) => ({
-          ...(jobId && /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(row.id) ? { source_ocr_item_id: row.id } : {}),
-          item_order: index + 1,
-          extracted_name: row.name.trim(),
-          ...(row.strength.trim() ? { extracted_strength: row.strength.trim() } : {}),
-          ...(row.dose.trim() ? { extracted_dosage: row.dose.trim() } : {}),
-          ...(row.freq.trim() ? { frequency: row.freq.trim() } : {}),
-          ...(Number.parseInt(row.duration, 10) > 0 ? { duration_days: Number.parseInt(row.duration, 10) } : {}),
-          confidence: (row.conf.name ?? 0) / 100,
-          unresolved: Boolean(row.unresolved),
-        })))
+        await saveOcrReview(jobId, rows.map((row, index) => {
+          const frequencyVal = row.freqIsInstructions ? '' : row.freq.trim()
+          const instructionsVal = row.freqIsInstructions ? row.freq.trim() : (row.instructions ?? '').trim()
+          return {
+            ...(jobId && /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(row.id) ? { source_ocr_item_id: row.id } : {}),
+            item_order: index + 1,
+            extracted_name: row.name.trim(),
+            ...(row.strength.trim() ? { extracted_strength: row.strength.trim() } : {}),
+            ...(row.dose.trim() ? { extracted_dosage: row.dose.trim() } : {}),
+            ...(frequencyVal ? { frequency: frequencyVal } : {}),
+            ...(instructionsVal ? { instructions: instructionsVal } : {}),
+            ...(Number.parseInt(row.duration, 10) > 0 ? { duration_days: Number.parseInt(row.duration, 10) } : {}),
+            confidence: (row.conf.name ?? 0) / 100,
+            unresolved: Boolean(row.unresolved),
+          }
+        }))
       }
       onSaveFailed(false)
       onDone(drugs)
@@ -259,6 +264,7 @@ type CardProps = {
 function DrugRowCard({ index, row, lines, image, focused, onFocus, onChange, onRemove, ref }: CardProps) {
   const hintId = useId()
   const hasImage = Boolean(image) || row.line >= 0
+  const hasLineNumber = row.line >= 0
   const confirm = (f: Field) => (row.confirmed.includes(f) ? row.confirmed : [...row.confirmed, f])
   const set = (f: Field, v: string) => onChange({ [f]: v, confirmed: confirm(f) } as Partial<DrugRow>)
   const keep = (f: Field) => onChange({ confirmed: confirm(f) })
@@ -280,7 +286,7 @@ function DrugRowCard({ index, row, lines, image, focused, onFocus, onChange, onR
       <div className="flex items-center gap-3 px-4 pt-3 sm:px-5">
         <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-line-100 px-1.5 font-mono text-[12px] font-semibold text-ink-600">{index + 1}</span>
         <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink-900">{row.unresolved ? 'Thuốc chưa rõ tên' : title}</p>
-        {hasImage && (
+        {hasLineNumber && (
           <button type="button" onClick={onFocus} className="hidden min-h-11 items-center rounded-md px-1 text-[12px] font-medium text-brand-fg underline-offset-2 hover:underline lg:inline-flex">
             Dòng {row.line + 1} trên ảnh
           </button>

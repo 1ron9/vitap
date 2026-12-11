@@ -99,9 +99,11 @@ class VisionModelEngine:
         model_name: Optional[str] = None,
         api_key: Optional[str] = None,
         use_mock: bool = False,
+        
     ):
         from app.core.config import settings
 
+        self.last_used_model: Optional[str] = None
         self.provider = provider.lower()
         self.model_name = model_name or settings.GEMINI_VISION_MODEL
         self.api_key = api_key or _resolve_gemini_api_key()
@@ -137,14 +139,22 @@ class VisionModelEngine:
                 candidates.append(name)
 
         last_exc: Optional[Exception] = None
+        per_attempt_timeout = min(self.timeout_seconds, max(30, 480 // max(1, len(candidates))))
         for candidate in candidates:
             try:
-                model = genai.GenerativeModel(candidate)
+                model = genai.GenerativeModel(candidate, system_instruction=SYSTEM_PROMPT)
                 response = model.generate_content(
-                    [SYSTEM_PROMPT, img],
-                    request_options={"timeout": self.timeout_seconds, "retry": None},
+                    [img],
+                    generation_config={
+                        "response_mime_type": "application/json",
+                        "temperature": 0.0,
+                    },
+                    request_options={"timeout": per_attempt_timeout, "retry": None},
                 )
-                return self._clean_and_parse_json(response.text)
+                raw_text = self._extract_response_text(response)
+                parsed = self._clean_and_parse_json(raw_text)
+                self.last_used_model = candidate
+                return self._sanitize_vlm_payload(parsed)
             except Exception as exc:
                 last_exc = exc
                 msg = str(exc).lower()
@@ -156,10 +166,60 @@ class VisionModelEngine:
         raise RuntimeError("Gemini Vision call failed")
 
     @staticmethod
+    def _extract_response_text(response: Any) -> str:
+        candidates = getattr(response, "candidates", None) or []
+        if not candidates:
+            raise RuntimeError("VLM_EMPTY_OR_SAFETY_BLOCKED")
+        try:
+            text = response.text
+        except ValueError as exc:
+            raise RuntimeError("VLM_SAFETY_BLOCKED") from exc
+        if not text or not text.strip():
+            raise RuntimeError("VLM_EMPTY_RESPONSE")
+        return text
+
+    @staticmethod
     def _clean_and_parse_json(raw_output: str) -> Dict[str, Any]:
         cleaned = raw_output.strip()
         if cleaned.startswith("```"):
-            lines = cleaned.splitlines()
-            lines = [line for line in lines if not line.strip().startswith("```")]
+            lines = [line for line in cleaned.splitlines() if not line.strip().startswith("```")]
             cleaned = "\n".join(lines).strip()
-        return json.loads(cleaned)
+        start, end = cleaned.find("{"), cleaned.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            cleaned = cleaned[start : end + 1]
+        data = json.loads(cleaned)
+        if not isinstance(data, dict):
+            raise ValueError("VLM response is not a JSON object")
+        return data
+
+    @staticmethod
+    def _sanitize_vlm_payload(data: Dict[str, Any]) -> Dict[str, Any]:
+        if data.get("raw_text") is None:
+            data["raw_text"] = ""
+        cleaned_meds = []
+        for med in data.get("medications") or []:
+            if not isinstance(med, dict):
+                continue
+            name = str(med.get("drug_name") or "").strip()
+            if not name:
+                continue
+            qty = med.get("quantity")
+            if isinstance(qty, (int, float)) and qty >= 1:
+                qty = int(qty)
+            else:
+                qty = None
+            conf = med.get("confidence")
+            if isinstance(conf, (int, float)):
+                conf = max(0.0, min(1.0, float(conf)))
+            else:
+                conf = 1.0
+            cleaned_meds.append({
+                "drug_name": name,
+                "strength": str(med["strength"]).strip() if med.get("strength") else None,
+                "quantity": qty,
+                "unit": str(med["unit"]).strip() if med.get("unit") else None,
+                "instructions": str(med["instructions"]).strip() if med.get("instructions") else None,
+                "confidence": conf,
+            })
+        data["medications"] = cleaned_meds
+        return data

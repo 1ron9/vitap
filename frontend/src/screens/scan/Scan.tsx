@@ -42,6 +42,8 @@ function rowsFromOcrItems(items: OcrItem[]): DrugRow[] {
       strength: item.extracted_strength ?? "",
       dose: item.extracted_dosage ?? "",
       freq: item.frequency ?? item.instructions ?? "",
+      instructions: item.instructions ?? "",
+      freqIsInstructions: !item.frequency && Boolean(item.instructions),
       duration: item.duration_days ? `${item.duration_days} ngày` : "",
       conf: { name: confidence, strength: confidence, dose: confidence, freq: confidence },
       verified: false,
@@ -125,6 +127,24 @@ function ScanInner({
     initialResolved ? { step: 4, drugs: initialResolved.drugs, rxId: initialResolved.rxId } : { step: 1 }
   );
   const ocrTask = useRef<{ file: File; promise: Promise<OcrJob> } | null>(null);
+  const objectUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const nextUrl = (s.step === 2 || s.step === 3) && s.image?.startsWith("blob:") ? s.image : null;
+    if (objectUrlRef.current && objectUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(objectUrlRef.current);
+    }
+    objectUrlRef.current = nextUrl;
+  }, [s]);
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) {
+        URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const currentTarget = locState?.target || locState?.rxId || locState?.scenario;
@@ -138,25 +158,36 @@ function ScanInner({
 
   useEffect(() => {
     if (s.step !== 2 || s.phase !== "running" || !s.file) return;
-    if (ocrTask.current?.file !== s.file) {
-      ocrTask.current = { file: s.file, promise: processPrescriptionImage(s.file, isGuest, () => undefined) };
-    }
-    if (!ocrTask.current) return;
-    const task = ocrTask.current;
-    task.promise
+    const file = s.file;
+    const image = s.image;
+    const controller = new AbortController();
+    const promise = processPrescriptionImage(file, isGuest, () => undefined, controller.signal);
+    ocrTask.current = { file, promise };
+    promise
       .then((job) => {
-        if (ocrTask.current?.file !== s.file) return;
+        if (controller.signal.aborted || ocrTask.current?.file !== file) return;
         if (!job.items.length) {
-          setS({ ...s, phase: "failed", error: "PaddleOCR hoàn tất nhưng không tìm thấy dòng thuốc trong ảnh." });
+          setS((prev) =>
+            prev.step === 2 ? { ...prev, phase: "failed", error: "PaddleOCR hoàn tất nhưng không tìm thấy dòng thuốc trong ảnh." } : prev
+          );
           return;
         }
-        setS({ step: 3, rows: rowsFromOcrItems(job.items), lines: [], manual: false, jobId: job.id, image: s.image });
+        setS({ step: 3, rows: rowsFromOcrItems(job.items), lines: [], manual: false, jobId: job.id, image });
         window.scrollTo({ top: 0 });
       })
       .catch((error: unknown) => {
-        if (ocrTask.current?.file === s.file) setS({ ...s, phase: "failed", error: error instanceof Error ? error.message : "Lỗi xử lý OCR." });
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
+        if (ocrTask.current?.file === file) {
+          setS((prev) =>
+            prev.step === 2 ? { ...prev, phase: "failed", error: error instanceof Error ? error.message : "Lỗi xử lý OCR." } : prev
+          );
+        }
       });
-  }, [s, isGuest]);
+    return () => {
+      controller.abort();
+      if (ocrTask.current?.file === file) ocrTask.current = null;
+    };
+  }, [s.step === 2 ? s.phase : null, s.step === 2 ? s.file : null, s.step === 2 ? s.image : null, isGuest]);
 
   const [confirmLeave, setConfirmLeave] = useState(false);
   const leaveId = useId();

@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
+COPY backend/requirements-runtime.txt /app/requirements-runtime.txt
 COPY backend/requirements-ocr.txt /app/requirements-ocr.txt
 RUN pip install --no-cache-dir -r requirements-ocr.txt
 

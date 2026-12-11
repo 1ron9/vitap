@@ -47,8 +47,8 @@ class DrugIngredients(Base):
     __tablename__ = "drug_ingredients"
     drug_id = Column(Uuid, ForeignKey("drugs.id"), primary_key=True, nullable=False)
     ingredient_id = Column(Uuid, ForeignKey("ingredients.id"), primary_key=True, nullable=False)
-    amount = Column(Numeric(12,4), primary_key=True)
-    unit = Column(String(30), primary_key=True)
+    amount = Column(Numeric(12, 4))
+    unit = Column(String(30))
 
 class DrugInteractions(Base):
     __tablename__ = "drug_interactions"
@@ -63,7 +63,14 @@ class DrugInteractions(Base):
     evidence_locator = Column(Text)
     source_id = Column(Uuid, ForeignKey("drug_sources.id"))
     created_at = Column(DateTime(timezone=True), server_default=text('now()'))
-    __table_args__ = (UniqueConstraint("ingredient_a_id", "ingredient_b_id"), CheckConstraint("ingredient_a_id < ingredient_b_id", name="chk_ingredient_canonical_order"),)
+    __table_args__ = (
+        UniqueConstraint("ingredient_a_id", "ingredient_b_id"),
+        CheckConstraint("ingredient_a_id < ingredient_b_id", name="chk_ingredient_canonical_order"),
+        CheckConstraint(
+            "severity IN ('MINOR', 'MODERATE', 'MAJOR', 'CONTRAINDICATED')",
+            name="chk_drug_interactions_severity",
+        ),
+    )
 
 class Prescriptions(Base):
     __tablename__ = "prescriptions"
@@ -82,7 +89,17 @@ class Prescriptions(Base):
     created_at = Column(DateTime(timezone=True), server_default=text('now()'))
     updated_at = Column(DateTime(timezone=True))
     source_type = Column(String(30), nullable=False, server_default=text("'IMAGE_UPLOAD'"))
-
+    __table_args__ = (
+        CheckConstraint(
+            "(source_type = 'MANUAL_ENTRY' AND original_file_url IS NULL) "
+            "OR (source_type = 'IMAGE_UPLOAD' AND ("
+            "original_file_url IS NOT NULL "
+            "OR status IN ('FAILED', 'DELETED') "
+            "OR expires_at IS NOT NULL))",
+            name="chk_prescription_source",
+        ),
+    )
+    
 class OcrJobs(Base):
     __tablename__ = "ocr_jobs"
     id = Column(Uuid, primary_key=True, default=uuid4, server_default=text('gen_random_uuid()'))

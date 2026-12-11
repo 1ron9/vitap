@@ -1,4 +1,5 @@
 """Private local storage. Authorization belongs to the calling service."""
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -18,7 +19,10 @@ class LocalPrivateStorage:
 
     def put(self, content: bytes) -> str:
         key = uuid4().hex
-        self.path(key).write_bytes(content)
+        target = self.path(key)
+        target.write_bytes(content)
+        if os.name == "posix":
+            os.chmod(target, 0o600)
         return key
 
     def read(self, key: str) -> bytes:
