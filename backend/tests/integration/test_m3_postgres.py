@@ -81,7 +81,7 @@ def test_mounted_chat_consent_ownership_and_offline_answers(m3_api):
     assert listing["pagination"]["total"] == 1
     assert client.get(messages, headers=other).status_code == 404
     assert client.delete(resource, headers=other).status_code == 404
-    assert client.get("/openapi.json").json()["paths"].get("/api/v1/ai/explain/interaction") is None
+    assert "post" in client.get("/openapi.json").json()["paths"]["/api/v1/ai/explain/interaction"]
 
     cases = [
         ("Thông tin tổng quan về chỉ số A1C", "INSUFFICIENT_EVIDENCE", "INFO"),

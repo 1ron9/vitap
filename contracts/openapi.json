@@ -2105,6 +2105,95 @@
         "title": "EvidenceSource",
         "type": "object"
       },
+      "ExplainInteractionOut": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/CitationOut"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "clinical_management": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clinical Management"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "interaction_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/app__modules__ai_assistant__enums__InteractionStatus"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Interaction Status"
+          },
+          "model_used": {
+            "title": "Model Used",
+            "type": "string"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "warning_level": {
+            "$ref": "#/components/schemas/WarningLevel"
+          }
+        },
+        "required": [
+          "interaction_status",
+          "warning_level",
+          "explanation",
+          "model_used"
+        ],
+        "title": "ExplainInteractionOut",
+        "type": "object"
+      },
+      "ExplainInteractionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "drug_a_id": {
+            "format": "uuid",
+            "title": "Drug A Id",
+            "type": "string"
+          },
+          "drug_b_id": {
+            "format": "uuid",
+            "title": "Drug B Id",
+            "type": "string"
+          },
+          "include_personal_context": {
+            "default": false,
+            "title": "Include Personal Context",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "drug_a_id",
+          "drug_b_id"
+        ],
+        "title": "ExplainInteractionRequest",
+        "type": "object"
+      },
       "FeedbackOut": {
         "properties": {
           "comment": {
@@ -2549,7 +2638,7 @@
             "type": "array"
           },
           "status": {
-            "$ref": "#/components/schemas/InteractionStatus"
+            "$ref": "#/components/schemas/app__shared__enums__InteractionStatus"
           }
         },
         "required": [
@@ -2664,16 +2753,6 @@
         "title": "InteractionSelection",
         "type": "object"
       },
-      "InteractionStatus": {
-        "enum": [
-          "INTERACTION_FOUND",
-          "UNRESOLVED_DRUG",
-          "INSUFFICIENT_DATA",
-          "NO_KNOWN_INTERACTION_IN_DATABASE"
-        ],
-        "title": "InteractionStatus",
-        "type": "string"
-      },
       "InteractionSummary": {
         "properties": {
           "evaluated_pair_count": {
@@ -2685,7 +2764,7 @@
             "type": "boolean"
           },
           "overall_status": {
-            "$ref": "#/components/schemas/InteractionStatus"
+            "$ref": "#/components/schemas/app__shared__enums__InteractionStatus"
           },
           "pair_count": {
             "title": "Pair Count",
@@ -2696,7 +2775,7 @@
               "type": "integer"
             },
             "propertyNames": {
-              "$ref": "#/components/schemas/InteractionStatus"
+              "$ref": "#/components/schemas/app__shared__enums__InteractionStatus"
             },
             "title": "Status Counts",
             "type": "object"
@@ -5057,6 +5136,17 @@
         "title": "WarningLevel",
         "type": "string"
       },
+      "app__modules__ai_assistant__enums__InteractionStatus": {
+        "description": "Bốn trạng thái của Rule Engine M2 (VitaP_API_Docs.md §8.2).",
+        "enum": [
+          "INTERACTION_FOUND",
+          "UNRESOLVED_DRUG",
+          "INSUFFICIENT_DATA",
+          "NO_KNOWN_INTERACTION_IN_DATABASE"
+        ],
+        "title": "InteractionStatus",
+        "type": "string"
+      },
       "app__modules__ai_assistant__schemas__chat_dto__Pagination": {
         "properties": {
           "page": {
@@ -5103,6 +5193,16 @@
         ],
         "title": "Pagination",
         "type": "object"
+      },
+      "app__shared__enums__InteractionStatus": {
+        "enum": [
+          "INTERACTION_FOUND",
+          "UNRESOLVED_DRUG",
+          "INSUFFICIENT_DATA",
+          "NO_KNOWN_INTERACTION_IN_DATABASE"
+        ],
+        "title": "InteractionStatus",
+        "type": "string"
       }
     }
   },
@@ -5619,6 +5719,81 @@
           }
         },
         "summary": "Send Message",
+        "tags": [
+          "M3 · AI Health Assistant"
+        ]
+      }
+    },
+    "/api/v1/ai/explain/interaction": {
+      "post": {
+        "operationId": "explain_interaction_api_v1_ai_explain_interaction_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-guest-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Guest-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainInteractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainInteractionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Interaction",
         "tags": [
           "M3 · AI Health Assistant"
         ]

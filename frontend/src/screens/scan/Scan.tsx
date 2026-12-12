@@ -6,15 +6,23 @@ import type { Route } from "@/app/variants";
 import { SCREEN_LABEL } from "@/app/variants";
 import { BackButton, Button, Modal, PageHeader } from "@/components/ui";
 import { OCR_ROWS, PRESCRIPTIONS, RESULT_SCENARIOS, type ResultDrug, rxByScenario, useDataSafe } from "@/data/db";
-import type { DrugRow } from "@/data/drugs";
+import type { DrugRow, Pair } from "@/data/drugs";
 import { cn } from "@/lib/cn";
 import { Confirm } from "./Confirm";
 import { Lookup, LOOKUP_PRESETS } from "./Lookup";
 import { emptyRow, ocrResult } from "./model";
 import type { PaperLine } from "./Prescription";
-import { Result } from "./Result";
+import { Result, sortPairs } from "./Result";
 import { Processing, Upload } from "./Upload";
-import { processPrescriptionImage, type OcrItem, type OcrJob } from "@/api/ocr";
+import {
+  checkDrugInteractions,
+  processPrescriptionImage,
+  savePrescription,
+  type InteractionReportApi,
+  type OcrItem,
+  type OcrJob,
+} from "@/api/ocr";
+import type { InteractionStatus, Severity } from "@/components/status";
 
 type Step3 = {
   step: 3;
@@ -23,13 +31,60 @@ type Step3 = {
   manual: boolean;
   saveFailed?: boolean;
   jobId?: string;
+  prescriptionId?: string;
   image?: string;
 };
 export type ScanState =
   | { step: 1; error?: "invalid" | "expired" }
   | { step: 2; phase: "running" | "slow" | "failed"; image?: string; file?: File; error?: string }
   | Step3
-  | { step: 4; drugs: ResultDrug[]; prev?: Step3; rxId?: string; realOcr?: boolean };
+  | { step: 4; drugs: ResultDrug[]; prev?: Step3; rxId?: string; realOcr?: boolean; realPairs?: Pair[]; ddiError?: string };
+
+function mapApiReportToPairs(report: InteractionReportApi, labelBySel: Map<string, string>): Pair[] {
+  const mapped: Pair[] = report.pairs.map((p) => {
+    const statusMap: Record<string, InteractionStatus> = {
+      INTERACTION_FOUND: "INTERACTION_FOUND",
+      NO_KNOWN_INTERACTION_IN_DATABASE: "NO_KNOWN_INTERACTION",
+      NO_INTERACTION_RECORDED: "NO_KNOWN_INTERACTION",
+      NO_KNOWN_INTERACTION: "NO_KNOWN_INTERACTION",
+      INSUFFICIENT_DATA: "INSUFFICIENT_DATA",
+      UNRESOLVED_DRUG: "UNRESOLVED_DRUG",
+    };
+    const status = statusMap[p.status] ?? "INSUFFICIENT_DATA";
+    const sevRaw = (p.highest_severity || p.findings[0]?.severity || "").toLowerCase();
+    const severity: Severity | undefined =
+      sevRaw === "contraindicated" || sevRaw === "major"
+        ? "major"
+        : sevRaw === "moderate"
+          ? "moderate"
+          : sevRaw === "minor"
+            ? "minor"
+            : undefined;
+    const first = p.findings[0];
+    const text =
+      first?.description ||
+      (status === "NO_KNOWN_INTERACTION"
+        ? "Cơ sở dữ liệu chưa ghi nhận tương tác giữa hai thuốc này."
+        : status === "UNRESOLVED_DRUG"
+          ? "Không thể kiểm tra vì một thuốc trong cặp chưa được định danh. Hãy sửa lại đúng tên thuốc."
+          : "Cơ sở dữ liệu hiện chưa có đủ bằng chứng về cặp thuốc này để đưa ra kết luận.");
+    return {
+      a: labelBySel.get(p.selection_a) ?? p.selection_a,
+      b: labelBySel.get(p.selection_b) ?? p.selection_b,
+      status,
+      severity,
+      text,
+      plain: first?.recommendation || undefined,
+      sources: [],
+      evidenceSources: (p.sources ?? []).map((src) => ({
+        source_name: src.source_name,
+        version: src.version,
+        excerpt: first?.evidence_locator || null,
+      })),
+    };
+  });
+  return sortPairs(mapped);
+}
 
 function rowsFromOcrItems(items: OcrItem[]): DrugRow[] {
   return items.map((item) => {
@@ -38,6 +93,9 @@ function rowsFromOcrItems(items: OcrItem[]): DrugRow[] {
     return {
       ...row,
       id: item.id,
+      drugId: item.candidate_drug_id ?? undefined,
+      resolutionStatus: item.resolution_status,
+      candidates: item.candidates ?? undefined,
       name: item.extracted_name ?? "",
       strength: item.extracted_strength ?? "",
       dose: item.extracted_dosage ?? "",
@@ -50,7 +108,7 @@ function rowsFromOcrItems(items: OcrItem[]): DrugRow[] {
       confirmed: [],
       line: item.item_order - 1,
       raw: [item.extracted_name ?? "", item.extracted_strength ?? ""],
-      unresolved: item.resolution_status === "UNRESOLVED_DRUG",
+      unresolved: item.resolution_status === "UNRESOLVED_DRUG" || item.resolution_status === "AMBIGUOUS",
     };
   });
 }
@@ -172,7 +230,15 @@ function ScanInner({
           );
           return;
         }
-        setS({ step: 3, rows: rowsFromOcrItems(job.items), lines: [], manual: false, jobId: job.id, image });
+        setS({
+          step: 3,
+          rows: rowsFromOcrItems(job.items),
+          lines: [],
+          manual: false,
+          jobId: job.id,
+          prescriptionId: job.prescription_id,
+          image,
+        });
         window.scrollTo({ top: 0 });
       })
       .catch((error: unknown) => {
@@ -336,22 +402,65 @@ function ScanInner({
                 onSaveFailed={(saveFailed) => setS({ ...s, saveFailed })}
                 jobId={s.jobId}
                 image={s.image}
-                onDone={(drugs) => set({ step: 4, drugs, prev: { ...s, saveFailed: false }, realOcr: Boolean(s.jobId) })}
+                onDone={async (drugs) => {
+                  const prev: Step3 = { ...s, saveFailed: false };
+                  const isRealOcr = Boolean(s.jobId && s.prescriptionId);
+                  let realPairs: Pair[] | undefined;
+                  let ddiError: string | undefined;
+                  if (isRealOcr && s.prescriptionId) {
+                    if (!isGuest) {
+                      try {
+                        await savePrescription(s.prescriptionId);
+                      } catch {
+                        // Already confirmed or guest flow; proceed to interaction check.
+                      }
+                    }
+                    // Build unique selection list (deduplicate drug_id; include unresolved_name so backend reports UNRESOLVED_DRUG)
+                    const seenDrugIds = new Set<string>();
+                    const checkItems: Array<{ selection_id: string; drug_id?: string; unresolved_name?: string; name: string }> = [];
+                    s.rows.forEach((r, idx) => {
+                      const trimmedName = r.name.trim();
+                      if (!trimmedName) return;
+                      if (!r.unresolved && r.drugId) {
+                        if (seenDrugIds.has(r.drugId)) return;
+                        seenDrugIds.add(r.drugId);
+                        checkItems.push({ selection_id: `sel-${idx}`, drug_id: r.drugId, name: trimmedName });
+                      } else {
+                        checkItems.push({ selection_id: `sel-${idx}`, unresolved_name: trimmedName, name: trimmedName });
+                      }
+                    });
+                    if (checkItems.length > 10) {
+                      ddiError = "Đơn thuốc có hơn 10 thuốc khác nhau; hệ thống hỗ trợ kiểm tra tương tác tối đa 10 thuốc mỗi lần. Hãy quay lại chỉnh sửa bớt danh sách.";
+                    } else if (checkItems.length >= 2) {
+                      try {
+                        const labelBySel = new Map(checkItems.map((x) => [x.selection_id, x.name]));
+                        const report = await checkDrugInteractions(
+                          checkItems.map(({ selection_id, drug_id, unresolved_name }) => ({
+                            selection_id,
+                            ...(drug_id ? { drug_id } : { unresolved_name }),
+                          })),
+                        );
+                        realPairs = mapApiReportToPairs(report, labelBySel);
+                      } catch (err) {
+                        ddiError = err instanceof Error ? err.message : "Không thể kiểm tra tương tác thuốc lúc này. Vui lòng thử lại.";
+                      }
+                    } else {
+                      realPairs = [];
+                    }
+                  }
+                  set({ step: 4, drugs, prev, rxId: s.prescriptionId, realOcr: isRealOcr, realPairs, ddiError });
+                }}
                 embedded={embedded}
               />
             </>
           )}
-          {s.step === 4 && s.realOcr ? (
-            <div className="rounded-xl border border-line-200 bg-surface p-6">
-              <h2 className="text-lg font-semibold text-ink-900">Đã lưu các thuốc bạn xác nhận</h2>
-              <p className="mt-1 text-sm text-ink-600">Kết quả dưới đây lấy từ ảnh bạn tải lên và các chỉnh sửa vừa xác nhận.</p>
-              <ul className="mt-4 space-y-2">{s.drugs.map((drug, index) => <li key={`${drug.name}-${index}`} className="rounded-lg bg-bg-50 p-3 text-sm"><b>{drug.name}</b>{drug.strength && ` · ${drug.strength}`}</li>)}</ul>
-              <Button className="mt-5" onClick={() => set({ step: 1 })}>Quét ảnh khác</Button>
-            </div>
-          ) : s.step === 4 && (
+          {s.step === 4 && (
             <Result
               drugs={s.drugs}
               rxId={s.rxId}
+              realOcr={s.realOcr}
+              realPairs={s.realPairs}
+              ddiError={s.ddiError}
               backLabel={
                 fromHistory
                   ? `Quay lại ${SCREEN_LABEL[origin!]}`

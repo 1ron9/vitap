@@ -92,7 +92,13 @@ const PAIRS: Record<string, PairRecord> = {
   'Glucophage XR|Paracetamol': { status: 'NO_KNOWN_INTERACTION', text: 'Cơ sở dữ liệu chưa ghi nhận tương tác giữa hai thuốc này.', sources: ['bnf'] },
 }
 
-export type Pair = PairRecord & { a: string; b: string }
+export type EvidenceSourceInfo = {
+  source_name: string
+  version?: string | null
+  excerpt?: string | null
+}
+
+export type Pair = PairRecord & { a: string; b: string; evidenceSources?: EvidenceSourceInfo[] }
 
 export function lookupPair(a: string, b: string, unresolved: boolean): Pair {
   if (unresolved)
@@ -117,8 +123,19 @@ export function lookupPair(a: string, b: string, unresolved: boolean): Pair {
 
 /* ---- OCR rows ---- */
 export type Field = 'name' | 'strength' | 'dose' | 'freq' | 'duration'
+export type DrugCandidate = {
+  drug_id: string
+  brand_name: string
+  generic_name?: string | null
+  strength?: string | null
+  score: number
+}
+
 export type DrugRow = {
   id: string
+  drugId?: string
+  resolutionStatus?: string
+  candidates?: DrugCandidate[]
   name: string
   strength: string
   dose: string

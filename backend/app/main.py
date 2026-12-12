@@ -6,7 +6,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from app.core.database import engine
 from app.modules.auth import router as m0_auth
-from app.modules.ai_assistant.adapters import HealthContextAdapter, get_ai_principal
+from app.modules.ai_assistant.adapters import (
+    DrugDirectoryAdapter,
+    DrugEntityResolverAdapter,
+    HealthContextAdapter,
+    InteractionCheckerAdapter,
+    get_ai_principal,
+)
 from app.modules.ai_assistant.container import build_container
 from app.modules.ai_assistant.db import ai_database_lifespan, get_async_session
 from app.modules.ai_assistant.router import create_ai_assistant_router
@@ -39,7 +45,12 @@ app.include_router(medication_router, prefix="/api/v1", tags=["F2/M2 - Số hóa
 app.include_router(create_ai_assistant_router(
     get_principal=get_ai_principal,
     get_db_session=get_async_session,
-    container=build_container(health_context_provider=HealthContextAdapter()),
+    container=build_container(
+        health_context_provider=HealthContextAdapter(),
+        interaction_checker=InteractionCheckerAdapter(),
+        drug_resolver=DrugEntityResolverAdapter(),
+        drug_directory=DrugDirectoryAdapter(),
+    ),
 ))
 
 

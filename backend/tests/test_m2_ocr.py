@@ -886,3 +886,172 @@ def test_m2_16_bbox_merge_and_m2_20_mini_importer(db_session, tmp_path):
     assert second.get("drugs", 0) == 0
     assert second.get("ddi_rules", 0) == 0
 
+
+def test_m2_17_strength_conflict_blocking_and_vietnamese_folding(db_session):
+    from app.modules.medication.service import MedicationOcrService
+    from app.services.ocr.schemas import MedicationItem
+
+    now = datetime.now(timezone.utc)
+    db_session.add(
+        Drugs(
+            id=uuid4(),
+            brand_name="Đông trùng hạ thảo",
+            normalized_brand_name="đông trùng hạ thảo",
+            generic_name="Cordyceps",
+            strength="500mg",
+            created_at=now,
+        )
+    )
+    db_session.commit()
+
+    # Diacritic-folded match with matching strength -> MATCHED
+    cand_ok, status_ok, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Dong trung ha thao", strength="500mg"),
+        db_session,
+    )
+    assert status_ok == "MATCHED" and cand_ok is not None
+
+    # Strength conflict (500mg vs 1000mg) -> blocked from auto-MATCHED, returns AMBIGUOUS + None
+    cand_bad, status_bad, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Dong trung ha thao", strength="1000mg"),
+        db_session,
+    )
+    assert status_bad == "AMBIGUOUS" and cand_bad is None
+
+    # Unit conflict (500mg vs 500mcg — 1000x dosage difference) -> AMBIGUOUS + None
+    cand_unit, status_unit, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Dong trung ha thao", strength="500mcg"),
+        db_session,
+    )
+    assert status_unit == "AMBIGUOUS" and cand_unit is None
+
+    # Tie-breaking: Panadol 1000mg inserted BEFORE Panadol 500mg; querying "Panadol" + "500mg" must pick 500mg
+    pan_1000 = Drugs(
+        id=uuid4(), brand_name="Panadol", normalized_brand_name="panadol",
+        generic_name="Paracetamol", strength="1000mg", created_at=now,
+    )
+    pan_500 = Drugs(
+        id=uuid4(), brand_name="Panadol", normalized_brand_name="panadol",
+        generic_name="Paracetamol", strength="500mg", created_at=now,
+    )
+    db_session.add_all([pan_1000, pan_500])
+    db_session.commit()
+    cand_tie, status_tie, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Panadol", strength="500mg"),
+        db_session,
+    )
+    assert status_tie == "MATCHED" and cand_tie == pan_500.id
+
+
+def test_chg07_m3_adapters_use_m2_services(db_session, monkeypatch):
+    import asyncio
+    from app.modules.ai_assistant import adapters as ai_adapters
+    from app.modules.medication.models import DrugIngredients, Ingredients
+
+    now = datetime.now(timezone.utc)
+    ing = Ingredients(id=uuid4(), name="Paracetamol", normalized_name="paracetamol", created_at=now)
+    drug = Drugs(
+        id=uuid4(),
+        brand_name="Panadol 500mg",
+        normalized_brand_name="panadol 500mg",
+        generic_name="Paracetamol",
+        strength="500mg",
+        created_at=now,
+    )
+    db_session.add_all([ing, drug])
+    db_session.flush()
+    db_session.add(DrugIngredients(drug_id=drug.id, ingredient_id=ing.id))
+    db_session.commit()
+
+    monkeypatch.setattr(ai_adapters, "SessionLocal", lambda: Session(bind=db_session.get_bind()))
+
+    res = asyncio.run(ai_adapters.DrugEntityResolverAdapter().resolve_drug_entity("Panadol", "500mg"))
+    assert res.resolution_status == "MATCHED"
+    assert res.candidate_drug_id == drug.id
+
+    summaries = asyncio.run(ai_adapters.DrugDirectoryAdapter().get_drug_summaries([drug.id]))
+    assert summaries[drug.id].name == "Panadol 500mg"
+    assert summaries[drug.id].ingredient_names == ("Paracetamol",)
+
+    # InteractionCheckerAdapter test
+    from app.modules.ai_assistant.integration import DrugSelection
+    from app.modules.medication.models import DrugInteractions, DrugSources
+
+    src = DrugSources(id=uuid4(), source_name="DDInter", version="1.0", updated_at=now)
+    ing2 = Ingredients(id=uuid4(), name="Warfarin", normalized_name="warfarin", created_at=now)
+    drug2 = Drugs(
+        id=uuid4(), brand_name="Coumadin 5mg", normalized_brand_name="coumadin 5mg",
+        generic_name="Warfarin", strength="5mg", created_at=now,
+    )
+    db_session.add_all([src, ing2, drug2])
+    db_session.flush()
+    db_session.add(DrugIngredients(drug_id=drug2.id, ingredient_id=ing2.id))
+    a_id, b_id = (ing.id, ing2.id) if ing.id < ing2.id else (ing2.id, ing.id)
+    db_session.add(DrugInteractions(
+        id=uuid4(), ingredient_a_id=a_id, ingredient_b_id=b_id, severity="MODERATE",
+        description="Test interaction", evidence_locator="ref#1", source_id=src.id, created_at=now,
+    ))
+    db_session.commit()
+
+    principal = ai_adapters.AssistantPrincipal(user_id=uuid4())
+    report = asyncio.run(
+        ai_adapters.InteractionCheckerAdapter().check_drug_interactions(
+            principal,
+            [DrugSelection("s1", drug.id), DrugSelection("s2", drug2.id)],
+        )
+    )
+    assert report["pairs"][0]["status"] == "INTERACTION_FOUND"
+    assert report["pairs"][0]["highest_severity"] == "MODERATE"
+
+
+def test_m2_31_save_ocr_review_blocks_overwrite_when_linked_to_m1_course(db_session):
+    from starlette.exceptions import HTTPException
+    from app.core.security import get_password_hash
+    from app.modules.auth.models import User, UserConsent
+    from app.modules.auth.router import Principal
+    from app.modules.health.models import MedicationCourses
+    from app.modules.medication.models import PrescriptionItems
+    from app.modules.medication.schemas import OcrReviewItem, OcrReviewRequest
+    from app.modules.medication.service import MedicationOcrService
+
+    now = datetime.now(timezone.utc)
+    user = User(
+        id=uuid4(), email="fk-guard@vitap.vn", password_hash=get_password_hash("StrongPass123!"),
+        role="USER", status="ACTIVE", created_at=now,
+    )
+    db_session.add(user)
+    db_session.flush()
+    db_session.add(UserConsent(
+        id=uuid4(), user_id=user.id, consent_version="health-ai-v1",
+        scope="HEALTH_DATA_AND_AI_PROCESSING", is_accepted=True, consented_at=now,
+    ))
+    rx = Prescriptions(
+        id=uuid4(), user_id=user.id, is_guest=False, original_file_url="b" * 32,
+        status="PENDING_REVIEW", source_type="IMAGE_UPLOAD", created_at=now,
+    )
+    db_session.add(rx)
+    db_session.flush()
+    job = OcrJobs(id=uuid4(), prescription_id=rx.id, status="COMPLETED", created_at=now)
+    rx_item = PrescriptionItems(
+        id=uuid4(), prescription_id=rx.id, extracted_name="Panadol",
+        resolution_status="UNRESOLVED_DRUG", verification_status="VERIFIED_BY_USER", created_at=now,
+    )
+    db_session.add_all([job, rx_item])
+    db_session.flush()
+    db_session.add(MedicationCourses(
+        id=uuid4(), user_id=user.id, prescription_item_id=rx_item.id,
+        status="ACTIVE", created_at=now,
+    ))
+    db_session.commit()
+
+    with pytest.raises(HTTPException) as exc_info:
+        MedicationOcrService().save_ocr_review(
+            job.id,
+            Principal(kind="USER", id=user.id),
+            OcrReviewRequest(items=[OcrReviewItem(item_order=1, extracted_name="Panadol", unresolved=True)]),
+            db_session,
+        )
+    assert exc_info.value.status_code == 409
+
+
+
