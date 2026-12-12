@@ -410,6 +410,19 @@ class MedicationOcrService:
         # OCR must always process the uploaded image; global demo AI settings never
         # substitute fixture output for a user's prescription.
         parsed = extract_full_prescription(image_bytes, mode=settings.OCR_MODE, use_mock=False)
+
+        # Re-acquire row lock after long OCR/VLM call to prevent duplicate OcrJobItems on lease retry
+        job = (
+            db.query(OcrJobs)
+            .filter(OcrJobs.id == ocr_job_id)
+            .execution_options(populate_existing=True)
+            .with_for_update()
+            .first()
+        )
+        if job is None or job.status == "COMPLETED":
+            return
+        db.query(OcrJobItems).filter(OcrJobItems.ocr_job_id == job.id).delete(synchronize_session=False)
+
         if parsed.model_name:
             job.model_name = _truncate(parsed.model_name, 100)
         if parsed.model_version:

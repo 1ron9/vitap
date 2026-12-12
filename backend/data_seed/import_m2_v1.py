@@ -45,9 +45,12 @@ def _parse_decimal(raw: Optional[str]) -> Optional[Decimal]:
     if not raw or not raw.strip():
         return None
     try:
-        return Decimal(raw.strip().replace(",", "."))
+        val = Decimal(raw.strip().replace(",", "."))
     except InvalidOperation:
         return None
+    if not val.is_finite() or abs(val) >= Decimal("100000000"):
+        return None
+    return val
 
 
 def _parse_date(raw: Optional[str]) -> Optional[date]:
@@ -207,6 +210,12 @@ def import_m2_dataset(db: Session, data_dir: Path, batch_size: int = 2000) -> Di
             if severity not in VALID_SEVERITIES:
                 stats["ddi_skipped_invalid_severity"] += 1
                 continue
+            source_uuid = source_id_map.get((row.get("source_id") or "").strip())
+            if source_uuid is None:
+                stats["ddi_missing_source"] += 1
+            locator = (row.get("evidence_locator") or "").strip() or None
+            if locator is None:
+                stats["ddi_missing_evidence_locator"] += 1
             kwargs: Dict[str, Any] = {
                 "id": deterministic_uuid(ext),
                 "ingredient_a_id": a_uid,
@@ -215,11 +224,11 @@ def import_m2_dataset(db: Session, data_dir: Path, batch_size: int = 2000) -> Di
                 "description": (row.get("description") or "").strip() or f"Tương tác mức độ {severity}.",
                 "mechanism": (row.get("mechanism") or "").strip() or None,
                 "recommendation": (row.get("recommendation") or "").strip() or None,
-                "source_id": source_id_map.get((row.get("source_id") or "").strip()),
+                "source_id": source_uuid,
                 "created_at": now,
             }
             if has_locator_col:
-                kwargs["evidence_locator"] = (row.get("evidence_locator") or "").strip() or None
+                kwargs["evidence_locator"] = locator
             db.add(DrugInteractions(**kwargs))
             existing_pairs.add((a_uid, b_uid))
             stats["ddi_rules"] += 1
@@ -228,6 +237,12 @@ def import_m2_dataset(db: Session, data_dir: Path, batch_size: int = 2000) -> Di
                 db.commit()
                 pending = 0
     db.commit()
+    if stats.get("ddi_missing_evidence_locator") or stats.get("ddi_missing_source"):
+        logger.warning(
+            "DDI import metadata gaps: missing_evidence_locator=%s, missing_source=%s",
+            stats.get("ddi_missing_evidence_locator", 0),
+            stats.get("ddi_missing_source", 0),
+        )
     return dict(stats)
 
 

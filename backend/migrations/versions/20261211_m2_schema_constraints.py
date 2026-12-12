@@ -3,7 +3,7 @@
 from alembic import op
 
 revision = "20261211_m2_schema_constraints"
-down_revision = "20261204_m2_ddi_evidence"  # sẽ đối chiếu lại head thực tế của origin/dev (7a7fc84)
+down_revision = "20261204_m2_ddi_evidence"
 branch_labels = None
 depends_on = None
 
@@ -36,9 +36,9 @@ def upgrade():
 def downgrade():
     op.drop_constraint("chk_drug_interactions_severity", "drug_interactions", type_="check")
     op.drop_constraint("chk_prescription_source", "prescriptions", type_="check")
-    op.create_check_constraint(
-        "chk_prescription_source",
-        "prescriptions",
-        "(source_type = 'IMAGE_UPLOAD' AND original_file_url IS NOT NULL) "
-        "OR (source_type = 'MANUAL_ENTRY' AND original_file_url IS NULL)",
+    # Use NOT VALID so downgrade remains idempotent if DB already contains purged rows.
+    op.execute(
+        "ALTER TABLE prescriptions ADD CONSTRAINT chk_prescription_source "
+        "CHECK ((source_type = 'IMAGE_UPLOAD' AND original_file_url IS NOT NULL) "
+        "OR (source_type = 'MANUAL_ENTRY' AND original_file_url IS NULL)) NOT VALID"
     )

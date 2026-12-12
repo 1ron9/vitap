@@ -20,9 +20,12 @@ class LocalPrivateStorage:
     def put(self, content: bytes) -> str:
         key = uuid4().hex
         target = self.path(key)
-        target.write_bytes(content)
         if os.name == "posix":
-            os.chmod(target, 0o600)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(content)
+        else:
+            target.write_bytes(content)
         return key
 
     def read(self, key: str) -> bytes:

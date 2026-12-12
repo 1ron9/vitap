@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     OCR_TIMEOUT_SECONDS: float = 180.0
     OCR_RATE_LIMIT_PER_MINUTE: int = 10
     GUEST_SESSION_RATE_LIMIT_PER_MINUTE: int = 10
-    TRUST_PROXY_HEADERS: bool = True
+    TRUST_PROXY_HEADERS: bool = False
     GEMINI_VISION_MODEL: str = "gemini-3.8-flash"
     EMBEDDING_MODEL: str = "nomic-embed-text-v2-moe"
     GEMINI_MODEL: str = "gemini-3.1-flash-lite"

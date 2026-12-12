@@ -204,12 +204,12 @@ class VisionModelEngine:
             if not name:
                 continue
             qty = med.get("quantity")
-            if isinstance(qty, (int, float)) and qty >= 1:
+            if isinstance(qty, (int, float)) and not isinstance(qty, bool) and qty >= 1:
                 qty = int(qty)
             else:
                 qty = None
             conf = med.get("confidence")
-            if isinstance(conf, (int, float)):
+            if isinstance(conf, (int, float)) and not isinstance(conf, bool):
                 conf = max(0.0, min(1.0, float(conf)))
             else:
                 conf = 1.0

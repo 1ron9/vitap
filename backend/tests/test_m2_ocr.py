@@ -776,18 +776,31 @@ def test_chg05_rate_limit_proxy_ip_and_audit_logs(client, db_session, tmp_path, 
     from app.integrations.storage import LocalPrivateStorage
     from app.modules.medication import router as med_router
     from app.modules.medication.models import AuditLogs
+    from app.shared.rate_limit import reset_rate_limits
 
     storage = LocalPrivateStorage(str(tmp_path))
     monkeypatch.setattr(med_router.ocr_service, "storage", storage)
     monkeypatch.setattr(settings, "GUEST_SESSION_RATE_LIMIT_PER_MINUTE", 2)
-
-    headers_a = {"X-Forwarded-For": "203.0.113.10, 10.0.0.1"}
-    headers_b = {"X-Forwarded-For": "203.0.113.20"}
     body = {"consent_accepted": True, "consent_version": "guest-processing-v1"}
 
-    assert client.post("/api/v1/guest-sessions", json=body, headers=headers_a).status_code == 201
-    assert client.post("/api/v1/guest-sessions", json=body, headers=headers_a).status_code == 201
-    limited = client.post("/api/v1/guest-sessions", json=body, headers=headers_a)
+    # Default TRUST_PROXY_HEADERS=False: spoofed X-Forwarded-For must NOT bypass rate limit
+    assert settings.TRUST_PROXY_HEADERS is False
+    assert client.post("/api/v1/guest-sessions", json=body, headers={"X-Forwarded-For": "198.51.100.1"}).status_code == 201
+    assert client.post("/api/v1/guest-sessions", json=body, headers={"X-Forwarded-For": "198.51.100.2"}).status_code == 201
+    spoof_blocked = client.post("/api/v1/guest-sessions", json=body, headers={"X-Forwarded-For": "198.51.100.3"})
+    assert spoof_blocked.status_code == 429
+    assert spoof_blocked.json()["error"]["code"] == "RATE_LIMITED"
+
+    # With TRUST_PROXY_HEADERS=True (behind 1-hop Caddy/Nginx): uses rightmost IP (proxy-appended)
+    reset_rate_limits()
+    monkeypatch.setattr(settings, "TRUST_PROXY_HEADERS", True)
+    headers_a1 = {"X-Forwarded-For": "198.51.100.1, 203.0.113.10"}
+    headers_a2 = {"X-Forwarded-For": "198.51.100.2, 203.0.113.10"}
+    headers_b = {"X-Forwarded-For": "203.0.113.20"}
+
+    assert client.post("/api/v1/guest-sessions", json=body, headers=headers_a1).status_code == 201
+    assert client.post("/api/v1/guest-sessions", json=body, headers=headers_a2).status_code == 201
+    limited = client.post("/api/v1/guest-sessions", json=body, headers=headers_a1)
     assert limited.status_code == 429
     assert "Retry-After" in limited.headers
     assert limited.json()["error"]["code"] == "RATE_LIMITED"
@@ -795,7 +808,7 @@ def test_chg05_rate_limit_proxy_ip_and_audit_logs(client, db_session, tmp_path, 
     res_b = client.post("/api/v1/guest-sessions", json=body, headers=headers_b)
     assert res_b.status_code == 201
 
-    # OCR upload records AuditLogs with proxied IP
+    # OCR upload records AuditLogs with rightmost proxied IP
     up = client.post(
         "/api/v1/prescriptions/ocr",
         headers={"X-Guest-Token": res_b.json()["guest_token"], **headers_b},
@@ -831,24 +844,43 @@ def test_m2_16_bbox_merge_and_m2_20_mini_importer(db_session, tmp_path):
     long_brand = "B" * 300
     (tmp_path / "drugs.csv").write_text(
         f"external_id,brand_name,dosage_form,manufacturer,origin_country,registration_number,source_id\n"
-        f"d:1,{long_brand},{'F'*120},{'M'*300},VN,REG1,s1\n",
+        f"d:1,{long_brand},{'F'*120},{'M'*300},VN,REG1,s1\n"
+        f"d:2,Losec 20mg,Capsule,Astra,SE,REG2,s1\n",
         encoding="utf-8",
     )
     (tmp_path / "drug_ingredients.csv").write_text(
         "drug_external_id,ingredient_external_id,strength_raw,amount,unit\n"
-        "d:1,inn:1,75mg,,\n",
+        "d:1,inn:1,75mg,,\n"
+        "d:2,inn:2,20mg,20,mg\n",
         encoding="utf-8",
     )
     (tmp_path / "ddi_rules.csv").write_text(
-        "external_id,ingredient_a_external_id,ingredient_b_external_id,severity,description,mechanism,recommendation,source_id\n"
-        "r:1,inn:2,inn:1,MAJOR,Test DDI,,,s1\n",
+        "external_id,ingredient_a_external_id,ingredient_b_external_id,severity,description,mechanism,recommendation,source_id,evidence_locator\n"
+        "r:1,inn:2,inn:1,MAJOR,Test DDI,,,s1,ddinter_A.csv#L2\n",
         encoding="utf-8",
     )
     first = import_m2_dataset(db_session, tmp_path)
-    assert first["drugs"] == 1
-    assert first["drug_ingredients"] == 1
+    assert first["drugs"] == 2
+    assert first["drug_ingredients"] == 2
     assert first["ddi_rules"] == 1
     assert first["truncated_brand_name"] == 1
+    assert first.get("ddi_missing_evidence_locator", 0) == 0
+    # Imported rule must be accepted by check_interactions() as INTERACTION_FOUND
+    from app.modules.medication.interaction_schemas import InteractionCheck, InteractionSelection
+    from app.modules.medication.interactions import check_interactions
+    from app.shared.principal import Principal
+    from data_seed.import_m2_v1 import deterministic_uuid
+
+    report = check_interactions(
+        db_session,
+        InteractionCheck(items=[
+            InteractionSelection(selection_id="s1", drug_id=deterministic_uuid("d:1")),
+            InteractionSelection(selection_id="s2", drug_id=deterministic_uuid("d:2")),
+        ]),
+        Principal("PUBLIC", None),
+    )
+    assert report.pairs[0].status.value == "INTERACTION_FOUND"
+    assert report.pairs[0].highest_severity == "MAJOR"
     # Re-run is idempotent (0 new rows)
     second = import_m2_dataset(db_session, tmp_path)
     assert second.get("drugs", 0) == 0

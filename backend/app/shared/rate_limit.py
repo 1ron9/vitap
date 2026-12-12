@@ -10,6 +10,7 @@ from app.core.config import settings
 
 _LOCK = threading.Lock()
 _BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
+_MAX_BUCKETS = 10_000
 
 
 def reset_rate_limits() -> None:
@@ -19,16 +20,22 @@ def reset_rate_limits() -> None:
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract client IP, honoring leftmost X-Forwarded-For behind Caddy/Nginx when enabled."""
+    """Extract client IP, honoring rightmost X-Forwarded-For behind 1-hop Caddy/Nginx when enabled."""
     if settings.TRUST_PROXY_HEADERS:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            first_ip = forwarded.split(",")[0].strip()
-            if first_ip:
-                return first_ip[:45]
+            rightmost_ip = forwarded.split(",")[-1].strip()
+            if rightmost_ip:
+                return rightmost_ip[:45]
     if request.client and request.client.host:
         return request.client.host[:45]
     return "unknown"
+
+
+def _evict_expired_buckets(cutoff: float) -> None:
+    stale_keys = [k for k, q in _BUCKETS.items() if not q or q[-1] <= cutoff]
+    for k in stale_keys:
+        _BUCKETS.pop(k, None)
 
 
 def enforce_rate_limit(scope: str, key: str, max_requests: int, window_seconds: int = 60) -> None:
@@ -39,6 +46,8 @@ def enforce_rate_limit(scope: str, key: str, max_requests: int, window_seconds: 
     cutoff = now - window_seconds
     bucket_key = f"{scope}:{key}"
     with _LOCK:
+        if len(_BUCKETS) > _MAX_BUCKETS:
+            _evict_expired_buckets(cutoff)
         bucket = _BUCKETS[bucket_key]
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
