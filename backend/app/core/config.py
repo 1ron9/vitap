@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     GUEST_SESSION_RATE_LIMIT_PER_MINUTE: int = 10
     TRUST_PROXY_HEADERS: bool = False
     GEMINI_VISION_MODEL: str = "gemini-3.8-flash"
+    GEMINI_VISION_FALLBACK_MODELS: str = "gemini-3.5-flash-lite,gemini-flash-lite-latest,gemini-flash-latest"
     EMBEDDING_MODEL: str = "nomic-embed-text-v2-moe"
     GEMINI_MODEL: str = "gemini-3.1-flash-lite"
     GEMINI_TIMEOUT_SECONDS: float = 1.5
