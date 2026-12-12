@@ -17,7 +17,7 @@ type Props = {
   image?: string
   onChange: (rows: DrugRow[]) => void
   onSaveFailed: (v: boolean) => void
-  onDone: (drugs: ResultDrug[]) => void
+  onDone: (drugs: ResultDrug[]) => void | Promise<void>
   /** Inside the public landing page: the bottom bar is sticky within the flow instead of fixed. */
   embedded?: boolean
 }
@@ -97,7 +97,7 @@ export function Confirm({ state, jobId, image, onChange, onSaveFailed, onDone, e
         }))
       }
       onSaveFailed(false)
-      onDone(drugs)
+      await onDone(drugs)
     } catch (error) {
       onSaveFailed(true)
       console.error('Unable to save OCR review', error)
@@ -268,7 +268,12 @@ function DrugRowCard({ index, row, lines, image, focused, onFocus, onChange, onR
   const hasImage = Boolean(image) || row.line >= 0
   const hasLineNumber = row.line >= 0
   const confirm = (f: Field) => (row.confirmed.includes(f) ? row.confirmed : [...row.confirmed, f])
-  const set = (f: Field, v: string) => onChange({ [f]: v, confirmed: confirm(f) } as Partial<DrugRow>)
+  const set = (f: Field, v: string) =>
+    onChange({
+      [f]: v,
+      confirmed: confirm(f),
+      ...(f === 'name' || f === 'strength' ? { drugId: undefined, resolutionStatus: undefined } : {}),
+    } as Partial<DrugRow>)
   const keep = (f: Field) => onChange({ confirmed: confirm(f) })
   const field = (f: Field) => ({ conf: row.conf[f], confirmed: row.confirmed.includes(f), onChange: (v: string) => set(f, v), onKeep: () => keep(f) })
   const title = row.name || `Thuốc ${index + 1}`
@@ -524,9 +529,13 @@ function DrugAutocomplete({
               strength: h.strength ?? undefined,
             })),
           )
+          setActive(0)
         })
         .catch(() => {
-          if (!controller.signal.aborted) setRemoteOptions([])
+          if (!controller.signal.aborted) {
+            setRemoteOptions([])
+            setActive(0)
+          }
         })
     }, 250)
     return () => {

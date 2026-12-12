@@ -12,12 +12,20 @@ import { UNRESOLVED_BANNER } from './Confirm'
 
 const SEV_ORDER = { major: 0, moderate: 1, minor: 2 }
 
+export function sortPairs(pairs: Pair[]): Pair[] {
+  return [...pairs].sort(
+    (a, b) =>
+      STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+      (SEV_ORDER[a.severity ?? 'minor'] ?? 3) - (SEV_ORDER[b.severity ?? 'minor'] ?? 3),
+  )
+}
+
 /** All pairs, sorted FOUND (by severity) → UNRESOLVED → INSUFFICIENT → NO_KNOWN. */
 export function buildPairs(drugs: ResultDrug[]) {
-  const pairs: Pair[] = []
+  const raw: Pair[] = []
   for (let i = 0; i < drugs.length; i++)
-    for (let j = i + 1; j < drugs.length; j++) pairs.push(lookupPair(drugs[i].name, drugs[j].name, !!(drugs[i].unresolved || drugs[j].unresolved)))
-  pairs.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || (SEV_ORDER[a.severity ?? 'minor'] ?? 3) - (SEV_ORDER[b.severity ?? 'minor'] ?? 3))
+    for (let j = i + 1; j < drugs.length; j++) raw.push(lookupPair(drugs[i].name, drugs[j].name, !!(drugs[i].unresolved || drugs[j].unresolved)))
+  const pairs = sortPairs(raw)
   const counts = pairs.reduce<Partial<Record<InteractionStatus, number>>>((c, p) => ((c[p.status] = (c[p.status] ?? 0) + 1), c), {})
   return { pairs, counts }
 }
@@ -25,7 +33,9 @@ export function buildPairs(drugs: ResultDrug[]) {
 export function Result({
   drugs,
   rxId,
+  realOcr = false,
   realPairs,
+  ddiError,
   onFix,
   onRestart,
   onBack,
@@ -34,8 +44,12 @@ export function Result({
   drugs: ResultDrug[]
   /** Set when showing a saved prescription from history. */
   rxId?: string
+  /** True when rendering a real OCR scan (never fall back to mock PAIRS). */
+  realOcr?: boolean
   /** Real DDI pairs from POST /interactions/check when available. */
   realPairs?: Pair[]
+  /** Error message when real DDI check failed or exceeded limits. */
+  ddiError?: string
   onFix: () => void
   onRestart: () => void
   onBack: () => void
@@ -47,15 +61,16 @@ export function Result({
   const ended = !!rx && rxStatus(rx.id) === 'ended'
   const anyUnresolved = drugs.some((d) => d.unresolved)
   const resolved = drugs.filter((d) => !d.unresolved)
-  const built = buildPairs(drugs)
-  const pairs = realPairs ?? built.pairs
-  const counts = realPairs
-    ? realPairs.reduce<Partial<Record<InteractionStatus, number>>>((c, p) => ((c[p.status] = (c[p.status] ?? 0) + 1), c), {})
+  const useReal = realOcr || realPairs !== undefined || Boolean(ddiError)
+  const built = useReal ? { pairs: [] as Pair[], counts: {} as Partial<Record<InteractionStatus, number>> } : buildPairs(drugs)
+  const pairs = useReal ? sortPairs(realPairs ?? []) : built.pairs
+  const counts = useReal
+    ? pairs.reduce<Partial<Record<InteractionStatus, number>>>((c, p) => ((c[p.status] = (c[p.status] ?? 0) + 1), c), {})
     : built.counts
   const strengthOf = (n: string) => drugs.find((d) => d.name === n)?.strength
 
-  const hasClari = resolved.some((d) => d.name === 'Clarithromycin')
-  const dupActiso = resolved.some((d) => d.name === 'Cao Actiso') && resolved.some((d) => d.name === 'Boganic')
+  const hasClari = !useReal && resolved.some((d) => d.name === 'Clarithromycin')
+  const dupActiso = !useReal && resolved.some((d) => d.name === 'Cao Actiso') && resolved.some((d) => d.name === 'Boganic')
 
   const rxDay = fmtDayMonth((rx ?? SAMPLE_RX).date)
   const askAssistant = (p: Pair) => {
@@ -80,7 +95,20 @@ export function Result({
         </div>
       )}
 
-      {resolved.length >= 2 && <SummaryBar pairs={pairs} muted={ended} />}
+      {pairs.length > 0 && <SummaryBar pairs={pairs} muted={ended} />}
+
+      {ddiError && (
+        <Banner
+          tone="error"
+          action={
+            <Button size="sm" variant="secondary" onClick={onBack}>
+              Quay lại kiểm tra
+            </Button>
+          }
+        >
+          {ddiError}
+        </Banner>
+      )}
 
       {anyUnresolved && (
         <div className="sticky top-[120px] z-20 lg:top-[76px]">
@@ -190,6 +218,7 @@ const SEV_WORD = { major: 'nghiêm trọng', moderate: 'trung bình', minor: 'nh
 
 /** Top-of-page summary: the most important status + counts per severity, all derived from `pairs` (already sorted). */
 function SummaryBar({ pairs, muted }: { pairs: Pair[]; muted: boolean }) {
+  if (!pairs.length) return null
   const found = pairs.filter((p) => p.status === 'INTERACTION_FOUND')
   const top = pairs[0]
   return (
@@ -294,6 +323,15 @@ function InteractionCard({ pair, locked, muted, sa, sb, onAsk }: { pair: Pair; l
                       <Mono>[{i + 1}]</Mono> {SOURCES[s].title} · phiên bản <Mono>{SOURCES[s].version}</Mono>
                     </p>
                     “{SOURCES[s].excerpt}”
+                  </blockquote>
+                ))}
+                {(pair.evidenceSources ?? []).map((src, i) => (
+                  <blockquote key={`${src.source_name}-${i}`} className="rounded-lg bg-bg-50 p-3 text-sm text-ink-900">
+                    <p className="mb-1 text-[12px] font-medium text-ink-600">
+                      <Mono>[{pair.sources.length + i + 1}]</Mono> {src.source_name}
+                      {src.version ? <> · phiên bản <Mono>{src.version}</Mono></> : null}
+                    </p>
+                    {src.excerpt ? `Tham chiếu: ${src.excerpt}` : null}
                   </blockquote>
                 ))}
               </div>

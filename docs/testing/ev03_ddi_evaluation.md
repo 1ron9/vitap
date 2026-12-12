@@ -1,9 +1,9 @@
 # EV-03 — Kết quả Đánh giá DDI Rule Engine (`POST /api/v1/interactions/check`)
 
-- **Thời điểm chạy:** `2026-12-11T13:42:46.695280+00:00`
-- **Nhánh / Commit:** `feat/m2-integration` (`141ed1d`)
+- **Thời điểm chạy:** `2026-12-12T10:52:05.024383+00:00`
+- **Nhánh / Commit:** `feat/m2-integration` (`1c5da8a`)
 - **Bộ dữ liệu nguồn:** `m2-data-v1.0.0` (nạp qua `backend/data_seed/import_m2_v1.py`: 37,496 thuốc, 1,293 hoạt chất, 21,442 luật DDI)
-- **Script tái lập:** `backend\.venv\Scripts\python.exe scripts\eval_ev03_ev05.py`
+- **Script tái lập:** `python scripts/eval_ev03_ev05.py`
 - **File JSON chi tiết:** `docs/testing/ev03_ddi_evaluation.json`
 
 ## 1. Bảng tổng hợp chỉ số (30 ca Ground Truth)

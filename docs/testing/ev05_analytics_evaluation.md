@@ -1,9 +1,9 @@
 # EV-05 — Kết quả Kiểm chứng Quy đổi Đường huyết & Analytics M1
 
-- **Thời điểm chạy:** `2026-12-11T13:42:47.134798+00:00`
-- **Nhánh / Commit:** `feat/m2-integration` (`141ed1d`)
+- **Thời điểm chạy:** `2026-12-12T10:52:05.530925+00:00`
+- **Nhánh / Commit:** `feat/m2-integration` (`1c5da8a`)
 - **Endpoint kiểm chứng:** `POST /api/v1/health/entries`, `GET /api/v1/health/analytics`
-- **Script tái lập:** `backend\.venv\Scripts\python.exe scripts\eval_ev03_ev05.py`
+- **Script tái lập:** `python scripts/eval_ev03_ev05.py`
 - **File JSON chi tiết:** `docs/testing/ev05_analytics_evaluation.json`
 
 ## 1. Bảng tổng hợp kết quả (5/5 PASS — 100.0%)

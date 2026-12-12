@@ -141,12 +141,19 @@ export type InteractionReportApi = {
       description: string
       mechanism?: string | null
       recommendation?: string | null
+      evidence_locator?: string | null
+    }>
+    sources?: Array<{
+      id?: string
+      source_name: string
+      version?: string | null
+      source_url?: string | null
     }>
   }>
 }
 
 export async function checkDrugInteractions(
-  items: Array<{ selection_id: string; drug_id: string }>,
+  items: Array<{ selection_id: string; drug_id?: string; unresolved_name?: string }>,
 ): Promise<InteractionReportApi> {
   return api<InteractionReportApi>('/interactions/check', {
     method: 'POST',

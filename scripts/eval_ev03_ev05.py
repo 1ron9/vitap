@@ -11,6 +11,7 @@ Usage:
 """
 from __future__ import annotations
 
+import argparse
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
@@ -176,6 +177,7 @@ def run_ev03(data_dir: Path) -> Dict[str, Any]:
 
                 actual_sev = report["pairs"][0].get("highest_severity") if report.get("pairs") else None
                 expected_sevs = [f["expected_severity"] for f in case.get("expected_findings", [])]
+                top_exp = None
                 sev_ok = True
                 if expected_sevs:
                     severity_checked += 1
@@ -193,7 +195,7 @@ def run_ev03(data_dir: Path) -> Dict[str, Any]:
                     "expected_status": expected_status,
                     "actual_status": actual_status,
                     "status_match": status_ok,
-                    "expected_severity": expected_sevs[0] if expected_sevs else None,
+                    "expected_severity": top_exp,
                     "actual_severity": actual_sev,
                     "severity_match": sev_ok,
                     "findings_count": len(report["pairs"][0].get("findings", [])) if report.get("pairs") else 0,
@@ -469,7 +471,7 @@ def write_markdown_reports(ev03: Dict[str, Any], ev05: Dict[str, Any], out_dir: 
 - **Thời điểm chạy:** `{ev03['generated_at']}`
 - **Nhánh / Commit:** `{ev03['git']['branch']}` (`{ev03['git']['commit'][:7]}`)
 - **Bộ dữ liệu nguồn:** `{ev03['dataset_version']}` (nạp qua `backend/data_seed/import_m2_v1.py`: {ev03['import_stats'].get('drugs', 0):,} thuốc, {ev03['import_stats'].get('ingredients', 0):,} hoạt chất, {ev03['import_stats'].get('ddi_rules', 0):,} luật DDI)
-- **Script tái lập:** `backend\\.venv\\Scripts\\python.exe scripts\\eval_ev03_ev05.py`
+- **Script tái lập:** `python scripts/eval_ev03_ev05.py`
 - **File JSON chi tiết:** `docs/testing/ev03_ddi_evaluation.json`
 
 ## 1. Bảng tổng hợp chỉ số (30 ca Ground Truth)
@@ -498,7 +500,7 @@ def write_markdown_reports(ev03: Dict[str, Any], ev05: Dict[str, Any], out_dir: 
 - **Thời điểm chạy:** `{ev05['generated_at']}`
 - **Nhánh / Commit:** `{ev05['git']['branch']}` (`{ev05['git']['commit'][:7]}`)
 - **Endpoint kiểm chứng:** `POST /api/v1/health/entries`, `GET /api/v1/health/analytics`
-- **Script tái lập:** `backend\\.venv\\Scripts\\python.exe scripts\\eval_ev03_ev05.py`
+- **Script tái lập:** `python scripts/eval_ev03_ev05.py`
 - **File JSON chi tiết:** `docs/testing/ev05_analytics_evaluation.json`
 
 ## 1. Bảng tổng hợp kết quả ({s5['passed']}/{s5['total_checks']} PASS — {s5['pass_rate']*100:.1f}%)
@@ -523,9 +525,17 @@ def write_markdown_reports(ev03: Dict[str, Any], ev05: Dict[str, Any], out_dir: 
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Run EV-03 (DDI) and EV-05 (M1 Analytics) evaluations.")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=BACKEND / "sandbox" / "vt1_data_lab" / "m2-data-v1.0.0",
+        help="Path to m2-data-v1.0.0 dataset directory.",
+    )
+    args = parser.parse_args()
     out_dir = ROOT / "docs" / "testing"
     out_dir.mkdir(parents=True, exist_ok=True)
-    data_dir = BACKEND / "sandbox" / "vt1_data_lab" / "m2-data-v1.0.0"
+    data_dir = args.data_dir
 
     ev03 = run_ev03(data_dir)
     ev05 = run_ev05()

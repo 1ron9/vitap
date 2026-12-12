@@ -45,10 +45,19 @@ def _fold_vi(text: str) -> str:
     return "".join(ch for ch in normalized if not unicodedata.combining(ch))
 
 
-def _extract_strength_nums(text: Optional[str]) -> Tuple[str, ...]:
+def _extract_strength_parts(text: Optional[str]) -> Tuple[Tuple[str, str], ...]:
+    """Extract normalized (number, unit) pairs so 500mg != 500mcg and 500.0 == 500."""
     if not text:
         return ()
-    return tuple(m.replace(",", ".") for m in re.findall(r"\d+(?:[.,]\d+)?", text))
+    unit_map = {"µg": "mcg", "ug": "mcg", "ui": "iu"}
+    parts: List[Tuple[str, str]] = []
+    for num_raw, unit_raw in re.findall(r"(\d+(?:[.,]\d+)?)\s*(mg|g|mcg|µg|ug|ml|iu|ui|mmol|%)?", text.lower()):
+        num = num_raw.replace(",", ".")
+        if "." in num:
+            num = num.rstrip("0").rstrip(".")
+        unit = unit_map.get(unit_raw, unit_raw)
+        parts.append((num, unit))
+    return tuple(parts)
 
 
 def _to_utc(value: Optional[datetime]) -> Optional[datetime]:
@@ -165,11 +174,14 @@ class MedicationOcrService:
 
         escaped = _escape_like(cleaned)
         dialect = db.bind.dialect.name if db.bind is not None else ""
+        results: List[Drugs] = []
+        seen_ids = set()
+
         if dialect == "postgresql":
             sim_brand = func.similarity(func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), cleaned)
             sim_generic = func.similarity(func.coalesce(Drugs.generic_name, ""), cleaned)
             best_sim = func.greatest(sim_brand, sim_generic)
-            return (
+            results = (
                 db.query(Drugs)
                 .filter(
                     or_(
@@ -183,60 +195,60 @@ class MedicationOcrService:
                 .limit(25)
                 .all()
             )
-
-        # SQLite / generic SQL prefilter: Tier 1 exact/prefix match + Tier 2 trigram fallback
-        results: List[Drugs] = []
-        seen_ids = set()
-
-        tokens = [t for t in cleaned.replace("-", " ").replace(".", " ").split() if len(t) >= 2]
-        primary_tok = tokens[0] if tokens else cleaned
-        escaped_primary = _escape_like(primary_tok)
-        tier1_filters = [
-            Drugs.normalized_brand_name.ilike(f"{escaped}%", escape="\\"),
-            Drugs.brand_name.ilike(f"{escaped}%", escape="\\"),
-            Drugs.generic_name.ilike(f"{escaped}%", escape="\\"),
-            Drugs.normalized_brand_name.ilike(f"%{escaped}%", escape="\\"),
-            Drugs.brand_name.ilike(f"%{escaped}%", escape="\\"),
-            Drugs.generic_name.ilike(f"%{escaped}%", escape="\\"),
-        ]
-        if primary_tok and primary_tok != cleaned:
-            tier1_filters.extend([
-                Drugs.normalized_brand_name.ilike(f"{escaped_primary}%", escape="\\"),
-                Drugs.brand_name.ilike(f"{escaped_primary}%", escape="\\"),
-                Drugs.generic_name.ilike(f"{escaped_primary}%", escape="\\"),
-            ])
-
-        for drug in db.query(Drugs).filter(or_(*tier1_filters)).limit(50).all():
-            if drug.id not in seen_ids:
-                seen_ids.add(drug.id)
-                results.append(drug)
-
-        alnum = "".join(ch for ch in cleaned if ch.isalnum())
-        grams = set()
-        if len(alnum) <= 3:
-            grams.add(alnum or cleaned)
+            seen_ids = {drug.id for drug in results}
         else:
-            grams.add(alnum[:4] if len(alnum) >= 4 else alnum[:3])
-            grams.add(alnum[1:4])
-            grams.add(alnum[-4:] if len(alnum) >= 4 else alnum[-3:])
-        for tok in tokens:
-            if len(tok) >= 3:
-                grams.add(tok[:4] if len(tok) >= 4 else tok[:3])
+            # SQLite / generic SQL prefilter: Tier 1 exact/prefix match + Tier 2 trigram fallback
+            tokens = [t for t in cleaned.replace("-", " ").replace(".", " ").split() if len(t) >= 2]
+            primary_tok = tokens[0] if tokens else cleaned
+            escaped_primary = _escape_like(primary_tok)
+            tier1_filters = [
+                Drugs.normalized_brand_name.ilike(f"{escaped}%", escape="\\"),
+                Drugs.brand_name.ilike(f"{escaped}%", escape="\\"),
+                Drugs.generic_name.ilike(f"{escaped}%", escape="\\"),
+                Drugs.normalized_brand_name.ilike(f"%{escaped}%", escape="\\"),
+                Drugs.brand_name.ilike(f"%{escaped}%", escape="\\"),
+                Drugs.generic_name.ilike(f"%{escaped}%", escape="\\"),
+            ]
+            if primary_tok and primary_tok != cleaned:
+                tier1_filters.extend([
+                    Drugs.normalized_brand_name.ilike(f"{escaped_primary}%", escape="\\"),
+                    Drugs.brand_name.ilike(f"{escaped_primary}%", escape="\\"),
+                    Drugs.generic_name.ilike(f"{escaped_primary}%", escape="\\"),
+                ])
 
-        filters = []
-        for g in grams:
-            if not g:
-                continue
-            pattern = f"%{_escape_like(g)}%"
-            filters.append(Drugs.normalized_brand_name.ilike(pattern, escape="\\"))
-            filters.append(Drugs.brand_name.ilike(pattern, escape="\\"))
-            filters.append(Drugs.generic_name.ilike(pattern, escape="\\"))
-
-        if filters and len(results) < 100:
-            for drug in db.query(Drugs).filter(or_(*filters)).limit(100 - len(results)).all():
+            for drug in db.query(Drugs).filter(or_(*tier1_filters)).limit(50).all():
                 if drug.id not in seen_ids:
                     seen_ids.add(drug.id)
                     results.append(drug)
+
+            alnum = "".join(ch for ch in cleaned if ch.isalnum())
+            grams = set()
+            if len(alnum) <= 3:
+                grams.add(alnum or cleaned)
+            else:
+                grams.add(alnum[:4] if len(alnum) >= 4 else alnum[:3])
+                grams.add(alnum[1:4])
+                grams.add(alnum[-4:] if len(alnum) >= 4 else alnum[-3:])
+            for tok in tokens:
+                if len(tok) >= 3:
+                    grams.add(tok[:4] if len(tok) >= 4 else tok[:3])
+
+            filters = []
+            for g in grams:
+                if not g:
+                    continue
+                pattern = f"%{_escape_like(g)}%"
+                filters.append(Drugs.normalized_brand_name.ilike(pattern, escape="\\"))
+                filters.append(Drugs.brand_name.ilike(pattern, escape="\\"))
+                filters.append(Drugs.generic_name.ilike(pattern, escape="\\"))
+
+            if filters and len(results) < 100:
+                for drug in db.query(Drugs).filter(or_(*filters)).limit(100 - len(results)).all():
+                    if drug.id not in seen_ids:
+                        seen_ids.add(drug.id)
+                        results.append(drug)
+
+        # Shared accent-insensitive fallback (PostgreSQL unaccent + SQLite vitap_fold)
         if not results:
             from app.modules.medication.catalog_search import CatalogSearch
 
@@ -253,7 +265,7 @@ class MedicationOcrService:
         raw_strength = (med.strength or "").strip()
         q_norm = _fold_vi(raw_name)
         q_first = next((ch for ch in q_norm if ch.isalnum()), "")
-        q_strength_nums = _extract_strength_nums(raw_strength)
+        q_strength_parts = _extract_strength_parts(raw_strength)
 
         query_variants = [raw_name]
         if raw_strength:
@@ -269,16 +281,17 @@ class MedicationOcrService:
 
         candidate_drugs = cls._query_candidate_drugs(db, raw_name)
         best_match_id: Optional[UUID] = None
+        best_rank: Tuple[bool, float] = (False, 0.0)
         best_score = 0.0
         best_first_char_ok = False
         best_strength_conflict = False
-        candidates_list: List[Dict[str, Any]] = []
+        ranked_candidates: List[Tuple[bool, float, Dict[str, Any]]] = []
 
         for drug in candidate_drugs:
             brand_target = drug.normalized_brand_name or drug.brand_name or ""
             generic_target = drug.generic_name or ""
-            drug_strength_nums = _extract_strength_nums(drug.strength)
-            strength_conflict = bool(q_strength_nums and drug_strength_nums and q_strength_nums != drug_strength_nums)
+            drug_strength_parts = _extract_strength_parts(drug.strength)
+            strength_conflict = bool(q_strength_parts and drug_strength_parts and q_strength_parts != drug_strength_parts)
 
             scores: List[Tuple[float, str]] = []
             for qv in query_variants:
@@ -297,26 +310,35 @@ class MedicationOcrService:
             first_char_ok = bool(q_first and t_first and q_first == t_first)
 
             if score >= 0.6:
-                candidates_list.append({
-                    "drug_id": str(drug.id),
-                    "brand_name": drug.brand_name,
-                    "generic_name": drug.generic_name,
-                    "strength": drug.strength,
-                    "score": round(score, 3),
-                })
-            if score > best_score:
+                ranked_candidates.append((
+                    not strength_conflict,
+                    score,
+                    {
+                        "drug_id": str(drug.id),
+                        "brand_name": drug.brand_name,
+                        "generic_name": drug.generic_name,
+                        "strength": drug.strength,
+                        "score": round(score, 3),
+                    },
+                ))
+            cand_rank = (not strength_conflict, score)
+            if cand_rank > best_rank:
+                best_rank = cand_rank
                 best_score = score
                 best_match_id = drug.id
                 best_first_char_ok = first_char_ok
                 best_strength_conflict = strength_conflict
 
-        candidates_list.sort(key=lambda item: item["score"], reverse=True)
-        ambiguous_tie = (
-            len(candidates_list) >= 2
-            and (candidates_list[0]["score"] - candidates_list[1]["score"]) < 0.05
-            and _fold_vi(candidates_list[0].get("generic_name") or "")
-            != _fold_vi(candidates_list[1].get("generic_name") or "")
-        )
+        ranked_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        candidates_list = [item[2] for item in ranked_candidates]
+        ambiguous_tie = False
+        if len(ranked_candidates) >= 2 and ranked_candidates[0][0] == ranked_candidates[1][0]:
+            top0, top1 = candidates_list[0], candidates_list[1]
+            if (ranked_candidates[0][1] - ranked_candidates[1][1]) < 0.05:
+                id0 = _fold_vi(top0.get("generic_name") or top0.get("brand_name") or "")
+                id1 = _fold_vi(top1.get("generic_name") or top1.get("brand_name") or "")
+                ambiguous_tie = id0 != id1
+
         if (
             best_score >= 0.85
             and (best_score >= 0.99 or best_first_char_ok)

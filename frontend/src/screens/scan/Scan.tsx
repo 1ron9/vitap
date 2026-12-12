@@ -12,7 +12,7 @@ import { Confirm } from "./Confirm";
 import { Lookup, LOOKUP_PRESETS } from "./Lookup";
 import { emptyRow, ocrResult } from "./model";
 import type { PaperLine } from "./Prescription";
-import { Result } from "./Result";
+import { Result, sortPairs } from "./Result";
 import { Processing, Upload } from "./Upload";
 import {
   checkDrugInteractions,
@@ -38,12 +38,13 @@ export type ScanState =
   | { step: 1; error?: "invalid" | "expired" }
   | { step: 2; phase: "running" | "slow" | "failed"; image?: string; file?: File; error?: string }
   | Step3
-  | { step: 4; drugs: ResultDrug[]; prev?: Step3; rxId?: string; realPairs?: Pair[] };
+  | { step: 4; drugs: ResultDrug[]; prev?: Step3; rxId?: string; realOcr?: boolean; realPairs?: Pair[]; ddiError?: string };
 
 function mapApiReportToPairs(report: InteractionReportApi, labelBySel: Map<string, string>): Pair[] {
-  return report.pairs.map((p) => {
+  const mapped: Pair[] = report.pairs.map((p) => {
     const statusMap: Record<string, InteractionStatus> = {
       INTERACTION_FOUND: "INTERACTION_FOUND",
+      NO_KNOWN_INTERACTION_IN_DATABASE: "NO_KNOWN_INTERACTION",
       NO_INTERACTION_RECORDED: "NO_KNOWN_INTERACTION",
       NO_KNOWN_INTERACTION: "NO_KNOWN_INTERACTION",
       INSUFFICIENT_DATA: "INSUFFICIENT_DATA",
@@ -64,7 +65,9 @@ function mapApiReportToPairs(report: InteractionReportApi, labelBySel: Map<strin
       first?.description ||
       (status === "NO_KNOWN_INTERACTION"
         ? "Cơ sở dữ liệu chưa ghi nhận tương tác giữa hai thuốc này."
-        : "Cơ sở dữ liệu hiện chưa có đủ bằng chứng về cặp thuốc này để đưa ra kết luận.");
+        : status === "UNRESOLVED_DRUG"
+          ? "Không thể kiểm tra vì một thuốc trong cặp chưa được định danh. Hãy sửa lại đúng tên thuốc."
+          : "Cơ sở dữ liệu hiện chưa có đủ bằng chứng về cặp thuốc này để đưa ra kết luận.");
     return {
       a: labelBySel.get(p.selection_a) ?? p.selection_a,
       b: labelBySel.get(p.selection_b) ?? p.selection_b,
@@ -73,8 +76,14 @@ function mapApiReportToPairs(report: InteractionReportApi, labelBySel: Map<strin
       text,
       plain: first?.recommendation || undefined,
       sources: [],
+      evidenceSources: (p.sources ?? []).map((src) => ({
+        source_name: src.source_name,
+        version: src.version,
+        excerpt: first?.evidence_locator || null,
+      })),
     };
   });
+  return sortPairs(mapped);
 }
 
 function rowsFromOcrItems(items: OcrItem[]): DrugRow[] {
@@ -395,8 +404,10 @@ function ScanInner({
                 image={s.image}
                 onDone={async (drugs) => {
                   const prev: Step3 = { ...s, saveFailed: false };
+                  const isRealOcr = Boolean(s.jobId && s.prescriptionId);
                   let realPairs: Pair[] | undefined;
-                  if (s.jobId && s.prescriptionId) {
+                  let ddiError: string | undefined;
+                  if (isRealOcr && s.prescriptionId) {
                     if (!isGuest) {
                       try {
                         await savePrescription(s.prescriptionId);
@@ -404,22 +415,40 @@ function ScanInner({
                         // Already confirmed or guest flow; proceed to interaction check.
                       }
                     }
-                    const resolvedItems = s.rows
-                      .filter((r) => !r.unresolved && r.drugId)
-                      .map((r, idx) => ({ selection_id: `sel-${idx}`, drug_id: r.drugId!, name: r.name.trim() }));
-                    if (resolvedItems.length >= 2) {
+                    // Build unique selection list (deduplicate drug_id; include unresolved_name so backend reports UNRESOLVED_DRUG)
+                    const seenDrugIds = new Set<string>();
+                    const checkItems: Array<{ selection_id: string; drug_id?: string; unresolved_name?: string; name: string }> = [];
+                    s.rows.forEach((r, idx) => {
+                      const trimmedName = r.name.trim();
+                      if (!trimmedName) return;
+                      if (!r.unresolved && r.drugId) {
+                        if (seenDrugIds.has(r.drugId)) return;
+                        seenDrugIds.add(r.drugId);
+                        checkItems.push({ selection_id: `sel-${idx}`, drug_id: r.drugId, name: trimmedName });
+                      } else {
+                        checkItems.push({ selection_id: `sel-${idx}`, unresolved_name: trimmedName, name: trimmedName });
+                      }
+                    });
+                    if (checkItems.length > 10) {
+                      ddiError = "Đơn thuốc có hơn 10 thuốc khác nhau; hệ thống hỗ trợ kiểm tra tương tác tối đa 10 thuốc mỗi lần. Hãy quay lại chỉnh sửa bớt danh sách.";
+                    } else if (checkItems.length >= 2) {
                       try {
-                        const labelBySel = new Map(resolvedItems.map((x) => [x.selection_id, x.name]));
+                        const labelBySel = new Map(checkItems.map((x) => [x.selection_id, x.name]));
                         const report = await checkDrugInteractions(
-                          resolvedItems.map(({ selection_id, drug_id }) => ({ selection_id, drug_id })),
+                          checkItems.map(({ selection_id, drug_id, unresolved_name }) => ({
+                            selection_id,
+                            ...(drug_id ? { drug_id } : { unresolved_name }),
+                          })),
                         );
                         realPairs = mapApiReportToPairs(report, labelBySel);
-                      } catch {
-                        realPairs = undefined;
+                      } catch (err) {
+                        ddiError = err instanceof Error ? err.message : "Không thể kiểm tra tương tác thuốc lúc này. Vui lòng thử lại.";
                       }
+                    } else {
+                      realPairs = [];
                     }
                   }
-                  set({ step: 4, drugs, prev, rxId: s.prescriptionId, realPairs });
+                  set({ step: 4, drugs, prev, rxId: s.prescriptionId, realOcr: isRealOcr, realPairs, ddiError });
                 }}
                 embedded={embedded}
               />
@@ -429,7 +458,9 @@ function ScanInner({
             <Result
               drugs={s.drugs}
               rxId={s.rxId}
+              realOcr={s.realOcr}
               realPairs={s.realPairs}
+              ddiError={s.ddiError}
               backLabel={
                 fromHistory
                   ? `Quay lại ${SCREEN_LABEL[origin!]}`
