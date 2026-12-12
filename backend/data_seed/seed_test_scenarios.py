@@ -109,7 +109,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 id=ddi_id,
                 ingredient_a_id=a_id,
                 ingredient_b_id=b_id,
-                severity="CRITICAL",
+                severity="MAJOR",
                 description="Omeprazole ức chế enzyme CYP2C19, làm giảm nồng độ chuyển hóa có hoạt tính của Clopidogrel và giảm hiệu quả chống kết tập tiểu cầu.",
                 mechanism="Inhibition of CYP2C19 bioactivation",
                 recommendation="Tránh dùng đồng thời. Cân nhắc thay thế Omeprazole bằng Pantoprazole nếu cần giảm tiết acid dạ dày.",
@@ -150,7 +150,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
     db.flush()
 
     for d_id, _, _, _, _, _, ing_id, amt, unit in drugs_data:
-        existing_di = db.get(DrugIngredients, (d_id, ing_id, amt, unit))
+        existing_di = db.get(DrugIngredients, (d_id, ing_id))
         if not existing_di:
             db.add(DrugIngredients(drug_id=d_id, ingredient_id=ing_id, amount=amt, unit=unit))
     db.flush()

@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any, Dict, List, Union
 import numpy as np
+import threading
 
 from .preprocessing import load_image
 
@@ -24,7 +25,7 @@ DEFAULT_MOCK_LINES = [
 
 
 _PADDLE_CACHE: Dict[tuple, Any] = {}
-
+_PADDLE_LOCK = threading.Lock() 
 
 class PrintedOCREngine:
     """Wrapper for PaddleOCR 3.x to recognize printed prescription text."""
@@ -43,15 +44,16 @@ class PrintedOCREngine:
     def _init_paddle(self):
         if self._ocr is None and HAS_PADDLE and not self.use_mock:
             cache_key = (id(PaddleOCR), self.lang, self.device)
-            if cache_key not in _PADDLE_CACHE:
-                _PADDLE_CACHE[cache_key] = PaddleOCR(
-                    lang=self.lang,
-                    device=self.device,
-                    use_doc_orientation_classify=False,
-                    use_doc_unwarping=False,
-                    use_textline_orientation=False,
-                )
-            self._ocr = _PADDLE_CACHE[cache_key]
+            with _PADDLE_LOCK:
+                if cache_key not in _PADDLE_CACHE:
+                    _PADDLE_CACHE[cache_key] = PaddleOCR(
+                        lang=self.lang,
+                        device=self.device,
+                        use_doc_orientation_classify=False,
+                        use_doc_unwarping=False,
+                        use_textline_orientation=False,
+                    )
+                self._ocr = _PADDLE_CACHE[cache_key]
 
     def extract_lines(self, image_source: Union[str, Path, Any]) -> List[Dict[str, Any]]:
         """Run OCR on an image and return detected text lines with confidence scores."""
@@ -62,11 +64,12 @@ class PrintedOCREngine:
 
         self._init_paddle()
         img_np = np.array(img)
-        result = self._ocr.predict(input=img_np)
+        with _PADDLE_LOCK:
+            result = self._ocr.predict(input=img_np)
 
         lines: List[Dict[str, Any]] = []
         if not result:
-            return lines
+            return _sort_lines_reading_order(lines)
 
         for page in result:
             page_json = page.json
@@ -83,9 +86,37 @@ class PrintedOCREngine:
                         "confidence": round(float(conf), 4),
                         "bbox": bbox,
                     })
-        return lines
+        return _sort_lines_reading_order(lines)
 
+   
     def extract_text(self, image_source: Union[str, Path, Any]) -> str:
         """Return newline-joined text extracted from the prescription image."""
         lines = self.extract_lines(image_source)
         return "\n".join(line["text"] for line in lines)
+
+def _bbox_metrics(bbox: Any):
+    if not bbox:
+        return None
+    if isinstance(bbox[0], (list, tuple)):
+        xs = [float(p[0]) for p in bbox]
+        ys = [float(p[1]) for p in bbox]
+        return min(xs), (min(ys) + max(ys)) / 2.0, max(ys) - min(ys)
+    if len(bbox) >= 4:
+        x1, y1, x2, y2 = map(float, bbox[:4])
+        return min(x1, x2), (y1 + y2) / 2.0, abs(y2 - y1)
+    return None
+
+
+def _sort_lines_reading_order(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    heights = [m[2] for line in lines if (m := _bbox_metrics(line.get("bbox"))) and m[2] > 0]
+    row_tol = max(10.0, (sorted(heights)[len(heights) // 2] * 0.6)) if heights else 15.0
+
+    def sort_key(pair):
+        idx, line = pair
+        m = _bbox_metrics(line.get("bbox"))
+        if m is None:
+            return (1, idx, 0.0)
+        x_min, y_center, _ = m
+        return (0, int(y_center // row_tol), x_min)
+
+    return [line for _, line in sorted(enumerate(lines), key=sort_key)]

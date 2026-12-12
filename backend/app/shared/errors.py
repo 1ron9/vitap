@@ -1,18 +1,41 @@
+import logging
 from uuid import uuid4
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from app.modules.auth.router import AuthError
+
+logger = logging.getLogger(__name__)
+
+
+class RequestIdMiddleware:
+    """Pure ASGI middleware to attach X-Request-ID without BaseHTTPMiddleware hang bugs."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        req_id = str(uuid4())
+        scope.setdefault("state", {})["request_id"] = req_id
+
+        async def send_with_request_id(message):
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Request-ID"] = req_id
+            await send(message)
+
+        await self.app(scope, receive, send_with_request_id)
+
 
 def install_error_handlers(app):
     from app.modules.ai_assistant.errors import AppError as AiAssistantError
     from app.modules.health.errors import HealthError
-    @app.middleware("http")
-    async def request_id(request, call_next):
-        request.state.request_id = str(uuid4())
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request.state.request_id
-        return response
+
+    app.add_middleware(RequestIdMiddleware)
 
     def error(request, status, code, message, details=None, headers=None):
         return JSONResponse(status_code=status, headers=headers, content={"error": {
@@ -39,9 +62,16 @@ def install_error_handlers(app):
 
     @app.exception_handler(HTTPException)
     async def http(request, exc):
-        codes = {404: "RESOURCE_NOT_FOUND", 401: "AUTH_REQUIRED", 403: "FORBIDDEN", 503: "DEPENDENCY_UNAVAILABLE"}
+        codes = {
+            404: "RESOURCE_NOT_FOUND",
+            401: "AUTH_REQUIRED",
+            403: "FORBIDDEN",
+            429: "RATE_LIMITED",
+            503: "DEPENDENCY_UNAVAILABLE",
+        }
         return error(request, exc.status_code, codes.get(exc.status_code, "HTTP_ERROR"), str(exc.detail), headers=exc.headers)
 
     @app.exception_handler(Exception)
     async def unexpected(request, exc):
+        logger.exception("Unhandled exception [request_id=%s]", getattr(request.state, "request_id", "-"))
         return error(request, 500, "INTERNAL_ERROR", "Không thể xử lý yêu cầu")

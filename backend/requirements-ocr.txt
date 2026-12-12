@@ -3,3 +3,4 @@
 --extra-index-url https://www.paddlepaddle.org.cn/packages/stable/cpu/
 paddlepaddle==3.2.0
 paddleocr==3.3.0
+opencv-python-headless>=4.10,<5

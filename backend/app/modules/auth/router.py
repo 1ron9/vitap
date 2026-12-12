@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, create_opaque_token, get_password_hash, hash_token, verify_password
+from app.shared.rate_limit import limit_guest_session
 from app.models.user_models import (
     GuestSession, GuestSessionCreated, GuestSessionRequest, LoginRequest,
     RefreshRequest, RefreshSession, RegisterRequest, TokenPair, User,
@@ -162,8 +163,17 @@ def me(user: User = Depends(require_user)):
     return user
 
 
-@guest_router.post("/guest-sessions", status_code=201, response_model=GuestSessionCreated)
-def create_guest_session(payload: GuestSessionRequest, db: Session = Depends(get_db)):
+@guest_router.post(
+    "/guest-sessions",
+    status_code=201,
+    response_model=GuestSessionCreated,
+    responses={429: {"description": "Quá nhiều yêu cầu tạo phiên Guest"}},
+)
+def create_guest_session(
+    payload: GuestSessionRequest,
+    db: Session = Depends(get_db),
+    _: None = Depends(limit_guest_session),
+):
     if not payload.consent_accepted or payload.consent_version != settings.GUEST_CONSENT_VERSION:
         raise AuthError(403, "CONSENT_REQUIRED", "Cần đồng ý phiên bản consent Guest hiện hành")
     raw = create_opaque_token()

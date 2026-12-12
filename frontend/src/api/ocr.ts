@@ -40,15 +40,36 @@ async function ensureRealSession(isGuest: boolean) {
   if (!access) await authApi.refresh()
 }
 
-export async function processPrescriptionImage(file: File, isGuest: boolean, onStatus: (status: string) => void): Promise<OcrJob> {
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export async function processPrescriptionImage(
+  file: File,
+  isGuest: boolean,
+  onStatus: (status: string) => void,
+  signal?: AbortSignal,
+): Promise<OcrJob> {
   await ensureRealSession(isGuest)
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const form = new FormData()
   form.append('image_file', file)
-  const upload = await api<Upload>('/prescriptions/ocr', { method: 'POST', body: form })
+  const upload = await api<Upload>('/prescriptions/ocr', { method: 'POST', body: form, signal })
   const deadline = Date.now() + 5 * 60_000
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, Math.max(1, upload.poll_after_seconds) * 1000))
-    const job = await api<OcrJob>(`/ocr-jobs/${upload.job_id}`)
+    await sleep(Math.max(1, upload.poll_after_seconds) * 1000, signal)
+    const job = await api<OcrJob>(`/ocr-jobs/${upload.job_id}`, { signal })
     onStatus(job.status)
     if (job.status === 'COMPLETED') return job
     if (job.status === 'FAILED') throw new Error(job.error?.message || 'PaddleOCR không xử lý được ảnh này.')

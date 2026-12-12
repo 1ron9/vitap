@@ -123,6 +123,8 @@ export type DrugRow = {
   strength: string
   dose: string
   freq: string
+  instructions?: string
+  freqIsInstructions?: boolean
   duration: string
   conf: Partial<Record<Field, number>>
   unresolved?: boolean

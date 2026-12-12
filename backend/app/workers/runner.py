@@ -7,11 +7,13 @@ from sqlalchemy import select, text
 from app.core.database import engine, SessionLocal
 from app.core.config import settings
 from app.integrations.storage import LocalPrivateStorage
+from app.modules.auth.router import AuthError
 from app.modules.medication.models import OcrJobs, Prescriptions
 from app.workers.models import BackgroundJob
 from app.modules.medication.service import MedicationOcrService
 
 logger = logging.getLogger(__name__)
+_PERMANENT_ERROR_TYPES = (ValueError, AuthError)
 
 
 def _process_ocr(payload):
@@ -71,6 +73,7 @@ def _queue_expired_prescription_files():
         expired = (
             db.query(Prescriptions)
             .filter(
+                Prescriptions.is_guest.is_(True),
                 Prescriptions.original_file_url.isnot(None),
                 Prescriptions.expires_at.isnot(None),
                 Prescriptions.expires_at <= text("now()"),
@@ -153,7 +156,8 @@ def run_once():
             "Background job failed (id=%s, kind=%s, attempt=%s, error_type=%s)",
             job["id"], job["kind"], job["attempts"], type(exc).__name__,
         )
-        _record_failure(job, retry=job['attempts'] < job['max_attempts'])
+        is_permanent = isinstance(exc, _PERMANENT_ERROR_TYPES)
+        _record_failure(job, retry=(not is_permanent) and (job['attempts'] < job['max_attempts']))
     else:
         with engine.begin() as db:
             db.execute(text("UPDATE background_jobs SET status='COMPLETED',completed_at=now(),locked_at=NULL WHERE id=:id AND attempts=:attempt"), {'id':job['id'],'attempt':job['attempts']})
@@ -163,8 +167,18 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--once',action='store_true')
     args=parser.parse_args()
+    backoff = 2
     while True:
-        found=run_once()
+        try:
+            found = run_once()
+            backoff = 2
+        except Exception:
+            logger.exception("Worker loop failed; retrying in %ss", backoff)
+            if args.once:
+                raise
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 30)
+            continue
         if args.once:
             break
         if not found:

@@ -48,15 +48,17 @@ def deskew_image(img: Image.Image) -> Image.Image:
     gray = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2GRAY)
     inv = cv2.bitwise_not(gray)
     thresh = cv2.threshold(inv, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)[1]
-    coords = np.column_stack(np.where(thresh > 0))
-    if coords.size == 0:
+    coords = cv2.findNonZero(thresh)
+    if coords is None or len(coords) < 10:
         return img
 
-    angle = cv2.minAreaRect(coords)[-1]
-    if angle < -45:
-        angle = -(90 + angle)
-    else:
-        angle = -angle
+    (_, _), (rect_w, rect_h), angle = cv2.minAreaRect(coords)
+    if rect_w < rect_h:
+        angle -= 90.0
+    if angle < -45.0:
+        angle += 90.0
+    elif angle > 45.0:
+        angle -= 90.0
 
     if abs(angle) < 0.5 or abs(angle) > 15.0:
         return img

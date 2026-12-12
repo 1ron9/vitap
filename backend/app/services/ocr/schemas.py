@@ -1,12 +1,12 @@
 """M4/M5 Data Schemas for Prescription OCR (Pydantic v2)."""
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
-
 
 class MedicationItem(BaseModel):
     """Single medication line extracted from a prescription."""
-
+    bbox: Optional[Dict[str, Any]] = None
+    field_confidences: Optional[Dict[str, float]] = None
     drug_name: str = Field(..., min_length=1, description="Tên thuốc (VD: Omeprazole, Augmentine)")
     strength: Optional[str] = Field(default=None, description="Hàm lượng (VD: 20mg, 500mg)")
     quantity: Optional[int] = Field(default=None, ge=1, description="Số lượng (VD: 6, 10)")
@@ -17,7 +17,8 @@ class MedicationItem(BaseModel):
 
 class PrescriptionData(BaseModel):
     """Structured output for a full medical prescription."""
-
+    model_name: Optional[str] = None
+    model_version: Optional[str] = None
     prescription_code: Optional[str] = Field(default=None, description="Mã đơn thuốc nếu có")
     facility_name: Optional[str] = Field(default=None, description="Tên bệnh viện / phòng khám")
     diagnosis: Optional[str] = Field(default=None, description="Chẩn đoán bệnh")
