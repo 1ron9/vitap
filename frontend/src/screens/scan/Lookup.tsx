@@ -392,7 +392,7 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
 
           {ddiError && (
             <Banner
-              tone="danger"
+              tone="error"
               title="Không thể kiểm tra tương tác thuốc"
               action={
                 <Button size="sm" variant="secondary" onClick={run} disabled={checking}>
