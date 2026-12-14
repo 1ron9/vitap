@@ -182,4 +182,4 @@ if __name__ == '__main__':
         if args.once:
             break
         if not found:
-            time.sleep(2)
+            time.sleep(0.3)

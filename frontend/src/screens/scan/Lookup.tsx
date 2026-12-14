@@ -1,26 +1,37 @@
-import { useId, useRef, useState } from 'react'
-import { BadgeQuestionMark, ChevronDown, History, Info, Pencil, Pill, Plus, Search, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { BadgeQuestionMark, ChevronDown, History, Info, Loader2, Pencil, Pill, Search, X } from 'lucide-react'
+import { mockMode } from '@/api/client'
+import { checkDrugInteractions, searchCatalogDrugs, type CatalogDrugHit } from '@/api/ocr'
+import { useApp } from '@/app/state'
 import { Banner, Button, Card, EmptyState, Mono } from '@/components/ui'
 import type { ResultDrug } from '@/data/db'
-import { NAMES_KNOWN, STRENGTHS, SUGGESTIONS } from '@/data/drugs'
+import { NAMES_KNOWN, type Pair, STRENGTHS, SUGGESTIONS } from '@/data/drugs'
 import { cn } from '@/lib/cn'
+import { setChatDraft } from '@/screens/Chat'
 import { UNRESOLVED_BANNER } from './Confirm'
-import { buildPairs, PairCard } from './Result'
+import { buildPairs, mapApiReportToPairs, PairCard } from './Result'
 
-type Item = { id: string; name: string; strength: string; unresolved: boolean }
+type Item = { id: string; drugId?: string; name: string; genericName?: string; strength: string; unresolved: boolean }
 
 const KNOWN = new Set([...SUGGESTIONS, ...NAMES_KNOWN])
 const STRENGTH_RE = /\s+(\d+(?:[.,]\d+)?(?:\/\d+(?:[.,]\d+)?)?)\s*(mg|g|mcg|µg|ml)\s*$/i
 
 let seq = 0
-const mk = (name: string, strength = ''): Item => ({ id: `d${++seq}`, name, strength, unresolved: !KNOWN.has(name) })
+const mk = (name: string, strength = '', drugId?: string, genericName?: string): Item => ({
+  id: `d${++seq}`,
+  drugId,
+  name,
+  genericName,
+  strength,
+  unresolved: drugId ? false : !KNOWN.has(name),
+})
 
 const RECENT_KEY = 'vitap-recent-lookups'
 
 type RecentRecord = {
   id: string
   label: string
-  drugs: [string, string][]
+  drugs: ([string, string] | [string, string, string])[]
   at: string
 }
 
@@ -53,8 +64,14 @@ export const LOOKUP_PRESETS: Record<string, { items: Item[]; checked: boolean }>
 }
 
 export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean } }) {
+  const { isGuest, go, openAuth } = useApp()
   const [items, setItems] = useState<Item[]>(preset.items)
   const [checked, setChecked] = useState<ResultDrug[] | null>(preset.checked ? toDrugs(preset.items) : null)
+  const [realPairs, setRealPairs] = useState<Pair[] | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [ddiError, setDdiError] = useState<string | null>(null)
+  const [remoteHits, setRemoteHits] = useState<CatalogDrugHit[]>([])
+  const [searching, setSearching] = useState(false)
   const [recentLookups, setRecentLookups] = useState<RecentRecord[]>(() => getRecentLookups())
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -66,59 +83,165 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
   const update = (next: Item[]) => {
     setItems(next)
     setChecked(null) // results are stale once the list changes
-  }
-
-  const applyLookup = (drugs: [string, string][]) => {
-    const next = drugs.map(([n, s]) => mk(n, s))
-    setItems(next)
-    setChecked(toDrugs(next))
-    setOpen(false)
-    if (next.length >= 2) {
-      const label = next.map((i) => i.name).join(' + ')
-      const record = {
-        id: `lk-${Date.now()}`,
-        label,
-        drugs,
-        at: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      }
-      saveRecentLookup(record)
-      setRecentLookups(getRecentLookups())
-    }
+    setRealPairs(null)
+    setDdiError(null)
   }
 
   // Split a trailing strength ("Amlodipin 5mg") off the query.
   const m = q.match(STRENGTH_RE)
   const typedStrength = m ? `${m[1]} ${m[2].toLowerCase()}` : ''
   const typedName = (m ? q.slice(0, m.index) : q).trim()
-  const already = new Set(items.map((i) => i.name.toLowerCase()))
-  const matches = typedName ? SUGGESTIONS.filter((s) => s.toLowerCase().includes(typedName.toLowerCase()) && !already.has(s.toLowerCase())).slice(0, 6) : []
-  const exact = matches.some((s) => s.toLowerCase() === typedName.toLowerCase())
-  const options: { name: string; free?: boolean }[] = [...matches.map((name) => ({ name })), ...(typedName && !exact && !already.has(typedName.toLowerCase()) ? [{ name: typedName, free: true }] : [])]
 
-  const add = (name: string) => {
-    const canonical = SUGGESTIONS.find((s) => s.toLowerCase() === name.toLowerCase()) ?? name
-    const strengths = STRENGTHS[canonical] ?? []
-    update([...items, mk(canonical, typedStrength || (strengths.length === 1 ? strengths[0] : ''))])
-    setQ('')
-    setActive(0)
-    inputRef.current?.focus()
-  }
+  useEffect(() => {
+    if (mockMode || !open || typedName.length < 2) {
+      setRemoteHits([])
+      setSearching(false)
+      return
+    }
+    const ctrl = new AbortController()
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      searchCatalogDrugs(typedName, ctrl.signal)
+        .then((hits) => {
+          setRemoteHits(hits)
+          setActive(0)
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setRemoteHits([])
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setSearching(false)
+        })
+    }, 200)
+    return () => {
+      window.clearTimeout(timer)
+      ctrl.abort()
+    }
+  }, [open, typedName])
 
-  const run = () => {
-    const drugsList = toDrugs(items)
-    setChecked(drugsList)
+  const executeCheck = async (targetItems: Item[]) => {
+    const drugsList = toDrugs(targetItems)
     setOpen(false)
-    if (items.length >= 2) {
-      const label = items.map((i) => i.name).join(' + ')
-      const record = {
+    setDdiError(null)
+
+    if (targetItems.length >= 2) {
+      const label = targetItems.map((i) => i.name).join(' + ')
+      const record: RecentRecord = {
         id: `lk-${Date.now()}`,
         label,
-        drugs: items.map((i) => [i.name, i.strength] as [string, string]),
+        drugs: targetItems.map((i) => (i.drugId ? ([i.name, i.strength, i.drugId] as [string, string, string]) : ([i.name, i.strength] as [string, string]))),
         at: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       }
       saveRecentLookup(record)
       setRecentLookups(getRecentLookups())
     }
+
+    if (mockMode) {
+      setChecked(drugsList)
+      setRealPairs(null)
+      return
+    }
+
+    // Real API mode: dedup by drugId, enforce <= 10 limit, never silently fall back to mock PAIRS
+    const seenDrugIds = new Set<string>()
+    const payload: Array<{ selection_id: string; drug_id?: string; unresolved_name?: string }> = []
+    const labelBySel = new Map<string, string>()
+
+    targetItems.forEach((it, idx) => {
+      if (it.drugId) {
+        if (seenDrugIds.has(it.drugId)) return
+        seenDrugIds.add(it.drugId)
+        const selId = `s${idx + 1}`
+        payload.push({ selection_id: selId, drug_id: it.drugId })
+        labelBySel.set(selId, it.name)
+      } else {
+        const selId = `u${idx + 1}`
+        payload.push({ selection_id: selId, unresolved_name: it.name.trim() })
+        labelBySel.set(selId, it.name)
+      }
+    })
+
+    if (payload.length > 10) {
+      setChecked(drugsList)
+      setRealPairs(null)
+      setDdiError('Mỗi lần kiểm tra tối đa 10 thuốc. Vui lòng bớt thuốc rồi thử lại.')
+      return
+    }
+
+    if (payload.length < 2) {
+      setChecked(drugsList)
+      setRealPairs([])
+      return
+    }
+
+    setChecking(true)
+    try {
+      const report = await checkDrugInteractions(payload)
+      setRealPairs(mapApiReportToPairs(report, labelBySel))
+      setChecked(drugsList)
+    } catch (err) {
+      setChecked(drugsList)
+      setRealPairs(null)
+      setDdiError(err instanceof Error ? err.message : 'Không thể gọi API kiểm tra tương tác. Vui lòng thử lại.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const applyLookup = (drugs: ([string, string] | [string, string, string])[]) => {
+    const next = drugs.map(([n, s, did]) => mk(n, s, did))
+    setItems(next)
+    void executeCheck(next)
+  }
+
+  const alreadyIds = new Set(items.map((i) => i.drugId).filter(Boolean))
+  const alreadyNames = new Set(items.map((i) => i.name.toLowerCase()))
+
+  type Option = { key: string; name: string; genericName?: string; strength?: string; drugId?: string; free?: boolean }
+  const options: Option[] = (() => {
+    if (!mockMode) {
+      const remoteOpts: Option[] = remoteHits
+        .filter((h) => !alreadyIds.has(h.id))
+        .map((h) => ({
+          key: h.id,
+          name: h.brand_name,
+          genericName: h.generic_name ?? undefined,
+          strength: h.strength ?? undefined,
+          drugId: h.id,
+        }))
+      const exactRemote = remoteOpts.some((o) => o.name.toLowerCase() === typedName.toLowerCase())
+      if (typedName && !exactRemote && !alreadyNames.has(typedName.toLowerCase()) && !searching) {
+        remoteOpts.push({ key: `${typedName}-free`, name: typedName, free: true })
+      }
+      return remoteOpts
+    }
+    const matches = typedName ? SUGGESTIONS.filter((s) => s.toLowerCase().includes(typedName.toLowerCase()) && !alreadyNames.has(s.toLowerCase())).slice(0, 6) : []
+    const exact = matches.some((s) => s.toLowerCase() === typedName.toLowerCase())
+    return [
+      ...matches.map((name) => ({ key: name, name })),
+      ...(typedName && !exact && !alreadyNames.has(typedName.toLowerCase()) ? [{ key: `${typedName}-free`, name: typedName, free: true }] : []),
+    ]
+  })()
+
+  const addOption = (opt: Option) => {
+    if (!mockMode && opt.drugId) {
+      update([...items, mk(opt.name, opt.strength || typedStrength || '', opt.drugId, opt.genericName)])
+    } else if (!mockMode && opt.free) {
+      update([...items, { id: `d${++seq}`, name: opt.name, strength: typedStrength, unresolved: true }])
+    } else {
+      const canonical = SUGGESTIONS.find((s) => s.toLowerCase() === opt.name.toLowerCase()) ?? opt.name
+      const strengths = STRENGTHS[canonical] ?? []
+      update([...items, mk(canonical, typedStrength || (strengths.length === 1 ? strengths[0] : ''))])
+    }
+    setQ('')
+    setRemoteHits([])
+    setActive(0)
+    inputRef.current?.focus()
+  }
+
+  const run = () => {
+    if (checking || items.length < 2) return
+    void executeCheck(items)
   }
 
   const editList = () => {
@@ -126,7 +249,8 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
     inputRef.current?.focus({ preventScroll: true })
   }
 
-  const result = checked ? buildPairs(checked) : null
+  const mockResult = mockMode && checked ? buildPairs(checked) : null
+  const displayPairs: Pair[] | null = mockMode ? (mockResult?.pairs ?? null) : realPairs
   const resolvedCount = checked?.filter((d) => !d.unresolved).length ?? 0
   const anyUnresolved = !!checked?.some((d) => d.unresolved)
 
@@ -176,7 +300,7 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
                 if (e.key === 'ArrowUp') (e.preventDefault(), setActive((a) => Math.max(0, a - 1)))
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  if (options[active]) add(options[active].name)
+                  if (options[active]) addOption(options[active])
                   else if (!q && items.length >= 2) run()
                 }
                 if (e.key === 'Escape') setOpen(false)
@@ -187,15 +311,21 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
             />
           </div>
 
-          {open && options.length > 0 && (
+          {open && (options.length > 0 || searching) && (
             <ul id={`${id}-list`} role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-line-200 bg-surface p-1 shadow-e2">
+              {searching && options.length === 0 && (
+                <li className="flex min-h-11 items-center gap-2.5 px-3 py-2 text-sm text-ink-600">
+                  <Loader2 size={16} className="animate-spin text-brand-600" aria-hidden />
+                  Đang tìm trong cơ sở dữ liệu thuốc…
+                </li>
+              )}
               {options.map((o, i) => (
                 <li
-                  key={o.name + (o.free ? '-free' : '')}
+                  key={o.key}
                   id={`${id}-${i}`}
                   role="option"
                   aria-selected={i === active}
-                  onMouseDown={(e) => (e.preventDefault(), add(o.name))}
+                  onMouseDown={(e) => (e.preventDefault(), addOption(o))}
                   onMouseEnter={() => setActive(i)}
                   className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm', i === active ? 'bg-brand-50' : '')}
                 >
@@ -207,10 +337,15 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
                         <span className="text-ink-600">· chưa có trong cơ sở dữ liệu</span>
                       </>
                     ) : (
-                      <span className={cn('font-medium', i === active ? 'text-brand-ink' : 'text-ink-900')}>{o.name}</span>
+                      <>
+                        <span className={cn('font-medium', i === active ? 'text-brand-ink' : 'text-ink-900')}>{o.name}</span>
+                        {o.genericName && <span className="ml-1.5 text-xs text-ink-500">({o.genericName})</span>}
+                      </>
                     )}
                   </span>
-                  {typedStrength ? (
+                  {o.strength ? (
+                    <Mono className="text-[12px] text-ink-600">{o.strength}</Mono>
+                  ) : typedStrength ? (
                     <Mono className="text-[12px] text-ink-600">{typedStrength}</Mono>
                   ) : (
                     !o.free && STRENGTHS[o.name] && <Mono className="text-[12px] text-ink-600">{STRENGTHS[o.name].join(' · ')}</Mono>
@@ -237,14 +372,14 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
                 Xóa tất cả
               </Button>
             )}
-            <Button onClick={run} disabled={items.length < 2} className="flex-1 sm:flex-none sm:min-w-[200px]">
-              Kiểm tra tương tác
+            <Button onClick={run} disabled={items.length < 2 || checking} className="flex-1 sm:flex-none sm:min-w-[200px]">
+              {checking ? 'Đang kiểm tra…' : 'Kiểm tra tương tác'}
             </Button>
           </div>
         </div>
       </Card>
 
-      {checked && result ? (
+      {checked ? (
         <section aria-labelledby="lookup-res" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="lookup-res" className="text-lg font-semibold text-ink-900">
@@ -254,6 +389,20 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
               Sửa danh sách
             </Button>
           </div>
+
+          {ddiError && (
+            <Banner
+              tone="danger"
+              title="Không thể kiểm tra tương tác thuốc"
+              action={
+                <Button size="sm" variant="secondary" onClick={run} disabled={checking}>
+                  Thử lại
+                </Button>
+              }
+            >
+              {ddiError}
+            </Banner>
+          )}
 
           {anyUnresolved && (
             <Banner
@@ -269,23 +418,31 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
             </Banner>
           )}
 
-          {resolvedCount < 2 ? (
+          {!ddiError && (mockMode ? resolvedCount < 2 : !displayPairs || displayPairs.length === 0) ? (
             <Banner tone="info" title="Cần ít nhất 2 thuốc đã nhận diện để kiểm tra tương tác.">
               Hiện có <Mono>{resolvedCount}</Mono> thuốc đã nhận diện.
             </Banner>
-          ) : (
+          ) : !ddiError && displayPairs ? (
             <ul className="space-y-3">
-              {result.pairs.map((p) => (
+              {displayPairs.map((p) => (
                 <PairCard
                   key={p.a + p.b}
                   pair={p}
                   locked={anyUnresolved}
                   sa={checked.find((d) => d.name === p.a)?.strength}
                   sb={checked.find((d) => d.name === p.b)?.strength}
+                  onAsk={() => {
+                    if (isGuest) {
+                      openAuth({ variant: 'guestGate', gate: 'Đăng ký để hỏi trợ lý AI chi tiết về tương tác thuốc' })
+                      return
+                    }
+                    setChatDraft(`Giải thích giúp tôi về tương tác giữa ${p.a} và ${p.b} và tôi cần lưu ý gì?`)
+                    go('chat', 'conversation')
+                  }}
                 />
               ))}
             </ul>
-          )}
+          ) : null}
 
           <p className="flex gap-2.5 rounded-xl border border-line-200 bg-surface p-4 text-sm text-ink-900">
             <Info size={18} className="mt-0.5 shrink-0 text-ink-600" aria-hidden />

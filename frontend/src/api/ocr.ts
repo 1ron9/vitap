@@ -117,9 +117,22 @@ export type CatalogDrugHit = {
 
 export async function searchCatalogDrugs(query: string, signal?: AbortSignal): Promise<CatalogDrugHit[]> {
   if (mockMode || !query.trim()) return []
-  const params = new URLSearchParams({ q: query.trim(), page_size: '6' })
+  const params = new URLSearchParams({ q: query.trim(), page_size: '15' })
   const page = await api<{ items: CatalogDrugHit[] }>(`/drugs?${params.toString()}`, { signal })
-  return page.items ?? []
+  const seen = new Set<string>()
+  const unique: CatalogDrugHit[] = []
+  for (const hit of page.items ?? []) {
+    const key = [
+      (hit.brand_name ?? '').trim().toLowerCase(),
+      (hit.generic_name ?? '').trim().toLowerCase(),
+      (hit.strength ?? '').trim().toLowerCase().replace(/\s+/g, ''),
+    ].join('|')
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push(hit)
+    if (unique.length >= 6) break
+  }
+  return unique
 }
 
 export async function savePrescription(prescriptionId: string) {

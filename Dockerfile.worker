@@ -14,11 +14,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY backend/requirements-runtime.txt /app/requirements-runtime.txt
 COPY backend/requirements-ocr.txt /app/requirements-ocr.txt
 RUN pip install --no-cache-dir -r requirements-ocr.txt
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
+       torch torchvision einops gdown \
+    && pip install --no-cache-dir --no-deps vietocr==0.3.13
 
 COPY backend/ /app/
 
-RUN useradd --create-home appuser && mkdir -p /app/storage /home/appuser/.paddlex \
-    && chown -R appuser:appuser /app /home/appuser/.paddlex
+RUN useradd --create-home appuser && mkdir -p /app/storage /home/appuser/.paddlex /home/appuser/.cache \
+    && chown -R appuser:appuser /app /home/appuser/.paddlex /home/appuser/.cache
 USER appuser
 
 CMD ["python", "-m", "app.workers.runner"]
