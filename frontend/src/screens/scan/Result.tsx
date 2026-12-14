@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
 import { BadgeQuestionMark, BookOpen, ChevronDown, FlaskConical, History, Info, Layers, MessageSquareText, Pencil, ShieldAlert } from 'lucide-react'
 import { useApp } from '@/app/state'
-import { type InteractionStatus, STATUS_ORDER, StatusPill } from '@/components/status'
+import { type InteractionStatus, type Severity, STATUS_ORDER, StatusPill } from '@/components/status'
+import type { InteractionReportApi } from '@/api/ocr'
 import { BackButton, Banner, Button, Card, Mono } from '@/components/ui'
 import { RxStatusControl } from '@/components/RxStatus'
 import { fmtDate, fmtDayMonth, PRESCRIPTIONS, type ResultDrug, SAMPLE_RX, useData } from '@/data/db'
@@ -18,6 +19,69 @@ export function sortPairs(pairs: Pair[]): Pair[] {
       STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
       (SEV_ORDER[a.severity ?? 'minor'] ?? 3) - (SEV_ORDER[b.severity ?? 'minor'] ?? 3),
   )
+}
+
+export function mapApiReportToPairs(report: InteractionReportApi, labelBySel: Map<string, string>): Pair[] {
+  const statusMap: Record<string, InteractionStatus> = {
+    INTERACTION_FOUND: 'INTERACTION_FOUND',
+    NO_KNOWN_INTERACTION_IN_DATABASE: 'NO_KNOWN_INTERACTION',
+    NO_INTERACTION_RECORDED: 'NO_KNOWN_INTERACTION',
+    NO_KNOWN_INTERACTION: 'NO_KNOWN_INTERACTION',
+    INSUFFICIENT_DATA: 'INSUFFICIENT_DATA',
+    UNRESOLVED_DRUG: 'UNRESOLVED_DRUG',
+  }
+  const mapped: Pair[] = report.pairs.map((p) => {
+    const status = statusMap[p.status] ?? 'INSUFFICIENT_DATA'
+    const sevRaw = (p.highest_severity || p.findings[0]?.severity || '').toLowerCase()
+    const severity: Severity | undefined =
+      sevRaw === 'contraindicated' || sevRaw === 'major'
+        ? 'major'
+        : sevRaw === 'moderate'
+          ? 'moderate'
+          : sevRaw === 'minor'
+            ? 'minor'
+            : undefined
+    const first = p.findings[0]
+    const rawDesc = first?.description || ''
+    const ddinterMatch = rawDesc.match(/giữa\s+(.+?)\s*\(DDInter\d+\)\s*và\s+(.+?)\s*\(DDInter\d+\)/i)
+    const fallbackPlain = (() => {
+      if (first?.recommendation) return first.recommendation
+      if (status !== 'INTERACTION_FOUND') return undefined
+      const pairLabel = ddinterMatch ? `Hoạt chất ${ddinterMatch[1].trim()} và ${ddinterMatch[2].trim()}` : 'Hai thuốc này'
+      if (severity === 'major') {
+        return `${pairLabel} có tương tác ở mức nghiêm trọng. Dùng đồng thời có thể làm tăng nguy cơ tác dụng phụ hoặc ảnh hưởng hiệu quả điều trị — hãy hỏi bác sĩ hoặc dược sĩ trước khi dùng chung và không tự ý ngưng thuốc.`
+      }
+      if (severity === 'moderate') {
+        return `${pairLabel} có tương tác ở mức trung bình. Bạn nên theo dõi các dấu hiệu bất thường và trao đổi với bác sĩ hoặc dược sĩ về cách dùng hoặc thời điểm uống phù hợp.`
+      }
+      if (severity === 'minor') {
+        return `${pairLabel} có tương tác ở mức nhẹ. Thường ít gây ảnh hưởng lớn nhưng bạn vẫn nên thông báo cho bác sĩ hoặc dược sĩ khi tái khám.`
+      }
+      return undefined
+    })()
+    const text =
+      rawDesc ||
+      (status === 'NO_KNOWN_INTERACTION'
+        ? 'Cơ sở dữ liệu chưa ghi nhận tương tác giữa hai thuốc này.'
+        : status === 'UNRESOLVED_DRUG'
+          ? 'Không thể kiểm tra vì một thuốc trong cặp chưa được định danh. Hãy sửa lại đúng tên thuốc.'
+          : 'Cơ sở dữ liệu hiện chưa có đủ bằng chứng về cặp thuốc này để đưa ra kết luận.')
+    return {
+      a: labelBySel.get(p.selection_a) ?? p.selection_a,
+      b: labelBySel.get(p.selection_b) ?? p.selection_b,
+      status,
+      severity,
+      text,
+      plain: fallbackPlain,
+      sources: [],
+      evidenceSources: (p.sources ?? []).map((src) => ({
+        source_name: src.source_name,
+        version: src.version,
+        excerpt: first?.evidence_locator || null,
+      })),
+    }
+  })
+  return sortPairs(mapped)
 }
 
 /** All pairs, sorted FOUND (by severity) → UNRESOLVED → INSUFFICIENT → NO_KNOWN. */
@@ -201,7 +265,22 @@ export function Result({
           <Button
             variant="secondary"
             icon={<MessageSquareText size={18} aria-hidden />}
-            onClick={() => (isGuest ? openAuth({ variant: 'guestGate', gate: 'Đăng ký để trò chuyện với trợ lý AI về đơn thuốc của bạn' }) : go('chat', 'conversation'))}
+            onClick={() => {
+              if (isGuest) {
+                openAuth({ variant: 'guestGate', gate: 'Đăng ký để trò chuyện với trợ lý AI về đơn thuốc của bạn' })
+                return
+              }
+              const list = drugs
+                .map((d) => `${d.name}${d.strength ? ` ${d.strength}` : ''}`.trim())
+                .filter(Boolean)
+                .join(', ')
+              if (list) {
+                setChatDraft(
+                  `Đơn thuốc vừa quét của tôi gồm: ${list}. Hãy giúp tôi giải thích các tương tác thuốc (nếu có) và những lưu ý quan trọng khi dùng đơn này?`,
+                )
+              }
+              go('chat', 'conversation')
+            }}
           >
             Hỏi trợ lý về đơn này
           </Button>
@@ -423,9 +502,29 @@ const ACCENT: Record<InteractionStatus, string> = {
   NO_KNOWN_INTERACTION: 'border-l-slate-line',
 }
 
-export function PairCard({ pair, locked, muted, sa, sb }: { pair: Pair; locked: boolean; muted?: boolean; sa?: string; sb?: string }) {
+export function PairCard({
+  pair,
+  locked,
+  muted,
+  sa,
+  sb,
+  onAsk,
+}: {
+  pair: Pair
+  locked: boolean
+  muted?: boolean
+  sa?: string
+  sb?: string
+  onAsk?: () => void
+}) {
   const [open, setOpen] = useState(false)
   const isLocked = locked && pair.status === 'NO_KNOWN_INTERACTION'
+  const evidence = pair.evidenceSources ?? []
+  const hasSources = pair.sources.length > 0 || evidence.length > 0
+  const mainText = isLocked
+    ? 'Chưa thể kết luận vì đơn còn thuốc chưa nhận diện được. Sửa tên thuốc để xem kết quả đầy đủ.'
+    : (pair.plain ?? pair.text)
+  const technical = !isLocked && pair.plain && pair.text !== pair.plain ? pair.text : null
   return (
     <li className={cn('rounded-xl border border-l-[3px] border-line-200 bg-surface p-4 shadow-e1 sm:p-5', isLocked || (muted && pair.status === 'INTERACTION_FOUND') ? 'border-l-gray-line' : ACCENT[pair.status])}>
       <p className="text-[15px] font-semibold text-ink-900">
@@ -435,27 +534,57 @@ export function PairCard({ pair, locked, muted, sa, sb }: { pair: Pair; locked: 
       <div className="mt-2.5">
         <StatusPill status={pair.status} severity={pair.severity} locked={isLocked} showSubline={!isLocked} muted={muted} />
       </div>
-      <p className="mt-2.5 text-sm text-ink-900">
-        {isLocked ? 'Chưa thể kết luận vì đơn còn thuốc chưa nhận diện được. Sửa tên thuốc để xem kết quả đầy đủ.' : pair.text}
-      </p>
-      {pair.sources.length > 0 && (
+      <p className="mt-2.5 text-sm leading-relaxed text-ink-900">{mainText}</p>
+      {(hasSources || onAsk) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {pair.sources.map((s, i) => (
             <SourceChip key={s} id={s} n={i + 1} />
           ))}
-          <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} iconRight={<ChevronDown size={16} className={cn('transition-transform', open && 'rotate-180')} aria-hidden />}>
-            {open ? 'Ẩn trích dẫn' : 'Xem trích dẫn'}
-          </Button>
+          {evidence.map((src, i) => (
+            <span
+              key={`${src.source_name}-${i}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-200 bg-bg-50 px-3 text-xs font-medium text-ink-700"
+            >
+              <BookOpen size={13} className="text-brand-600" aria-hidden />
+              <Mono>[{pair.sources.length + i + 1}]</Mono> {src.source_name}
+              {src.version ? <span className="text-ink-500">· v{src.version}</span> : null}
+            </span>
+          ))}
+          {(hasSources || technical) && (
+            <Button variant="ghost" size="sm" onClick={() => setOpen((o) => !o)} aria-expanded={open} iconRight={<ChevronDown size={16} className={cn('transition-transform', open && 'rotate-180')} aria-hidden />}>
+              {open ? 'Ẩn trích dẫn' : 'Xem trích dẫn'}
+            </Button>
+          )}
+          {onAsk && !isLocked && (
+            <Button variant="ghost" size="sm" icon={<MessageSquareText size={15} aria-hidden />} onClick={onAsk}>
+              Hỏi trợ lý AI
+            </Button>
+          )}
         </div>
       )}
       {open && (
         <div className="mt-3 space-y-2">
+          {technical && (
+            <blockquote className="rounded-lg bg-bg-50 p-3 text-xs text-ink-700">
+              <p className="mb-1 font-medium text-ink-600">Bản ghi gốc từ cơ sở dữ liệu</p>
+              {technical}
+            </blockquote>
+          )}
           {pair.sources.map((s, i) => (
             <blockquote key={s} className="rounded-lg bg-bg-50 p-3 text-sm text-ink-900">
               <p className="mb-1 text-[12px] font-medium text-ink-600">
                 <Mono>[{i + 1}]</Mono> {SOURCES[s].title} · phiên bản <Mono>{SOURCES[s].version}</Mono>
               </p>
               “{SOURCES[s].excerpt}”
+            </blockquote>
+          ))}
+          {evidence.map((src, i) => (
+            <blockquote key={`${src.source_name}-q-${i}`} className="rounded-lg bg-bg-50 p-3 text-xs text-ink-800">
+              <p className="mb-1 font-medium text-ink-600">
+                <Mono>[{pair.sources.length + i + 1}]</Mono> {src.source_name}
+                {src.version ? <> · phiên bản <Mono>{src.version}</Mono></> : null}
+              </p>
+              {src.excerpt ? <>Định vị nguồn: <Mono>{src.excerpt}</Mono></> : 'Đã đối chiếu từ cơ sở dữ liệu tương tác thuốc.'}
             </blockquote>
           ))}
         </div>

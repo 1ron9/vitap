@@ -12,17 +12,15 @@ import { Confirm } from "./Confirm";
 import { Lookup, LOOKUP_PRESETS } from "./Lookup";
 import { emptyRow, ocrResult } from "./model";
 import type { PaperLine } from "./Prescription";
-import { Result, sortPairs } from "./Result";
+import { mapApiReportToPairs, Result } from "./Result";
 import { Processing, Upload } from "./Upload";
 import {
   checkDrugInteractions,
   processPrescriptionImage,
   savePrescription,
-  type InteractionReportApi,
   type OcrItem,
   type OcrJob,
 } from "@/api/ocr";
-import type { InteractionStatus, Severity } from "@/components/status";
 
 type Step3 = {
   step: 3;
@@ -39,52 +37,6 @@ export type ScanState =
   | { step: 2; phase: "running" | "slow" | "failed"; image?: string; file?: File; error?: string }
   | Step3
   | { step: 4; drugs: ResultDrug[]; prev?: Step3; rxId?: string; realOcr?: boolean; realPairs?: Pair[]; ddiError?: string };
-
-function mapApiReportToPairs(report: InteractionReportApi, labelBySel: Map<string, string>): Pair[] {
-  const mapped: Pair[] = report.pairs.map((p) => {
-    const statusMap: Record<string, InteractionStatus> = {
-      INTERACTION_FOUND: "INTERACTION_FOUND",
-      NO_KNOWN_INTERACTION_IN_DATABASE: "NO_KNOWN_INTERACTION",
-      NO_INTERACTION_RECORDED: "NO_KNOWN_INTERACTION",
-      NO_KNOWN_INTERACTION: "NO_KNOWN_INTERACTION",
-      INSUFFICIENT_DATA: "INSUFFICIENT_DATA",
-      UNRESOLVED_DRUG: "UNRESOLVED_DRUG",
-    };
-    const status = statusMap[p.status] ?? "INSUFFICIENT_DATA";
-    const sevRaw = (p.highest_severity || p.findings[0]?.severity || "").toLowerCase();
-    const severity: Severity | undefined =
-      sevRaw === "contraindicated" || sevRaw === "major"
-        ? "major"
-        : sevRaw === "moderate"
-          ? "moderate"
-          : sevRaw === "minor"
-            ? "minor"
-            : undefined;
-    const first = p.findings[0];
-    const text =
-      first?.description ||
-      (status === "NO_KNOWN_INTERACTION"
-        ? "Cơ sở dữ liệu chưa ghi nhận tương tác giữa hai thuốc này."
-        : status === "UNRESOLVED_DRUG"
-          ? "Không thể kiểm tra vì một thuốc trong cặp chưa được định danh. Hãy sửa lại đúng tên thuốc."
-          : "Cơ sở dữ liệu hiện chưa có đủ bằng chứng về cặp thuốc này để đưa ra kết luận.");
-    return {
-      a: labelBySel.get(p.selection_a) ?? p.selection_a,
-      b: labelBySel.get(p.selection_b) ?? p.selection_b,
-      status,
-      severity,
-      text,
-      plain: first?.recommendation || undefined,
-      sources: [],
-      evidenceSources: (p.sources ?? []).map((src) => ({
-        source_name: src.source_name,
-        version: src.version,
-        excerpt: first?.evidence_locator || null,
-      })),
-    };
-  });
-  return sortPairs(mapped);
-}
 
 function rowsFromOcrItems(items: OcrItem[]): DrugRow[] {
   return items.map((item) => {

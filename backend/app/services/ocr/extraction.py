@@ -19,8 +19,33 @@ QTY_UNIT_PATTERN = re.compile(
     r"(?:số lượng|sl|x|:)?\s*(\d+)\s*(viên|hộp|gói|ống|lọ|chai|tuýp|vỉ)\b",
     re.IGNORECASE,
 )
-DOSAGE_SCHEDULE_KEYWORDS = ("sáng", "trưa", "chiều", "chiu", "tối", "uống", "ngày", "lần", "trước", "sau", "ghi chú")
+DOSAGE_SCHEDULE_KEYWORDS = (
+    "sáng", "trưa", "chiều", "chiu", "tối", "uống", "ung", "ngày", "lần", "trước", "trưc", "trực", "sau", "ghi chú",
+)
 LINE_PREFIX_PATTERN = re.compile(r"^\s*(?:[1-9]|[1-2]\d)\s*[\.\)]\s*")
+
+
+def _match_case(template: str, replacement: str) -> str:
+    if template.isupper():
+        return replacement.upper()
+    if template[:1].isupper():
+        return replacement[:1].upper() + replacement[1:]
+    return replacement
+
+
+def _normalize_vi_ocr_instructions(text: str) -> str:
+    """Repair deterministic Vietnamese dosage tokens dropped by PaddleOCR's latin dict (missing U+1E00..U+1EFF)."""
+    out = re.sub(r"\bung\b", lambda m: _match_case(m.group(0), "uống"), text, flags=re.IGNORECASE)
+    out = re.sub(r"\bchiu\b", lambda m: _match_case(m.group(0), "chiều"), out, flags=re.IGNORECASE)
+    out = re.sub(
+        r"\btr[ưự]c(?=\s+(?:khi\s+)?ăn\b)",
+        lambda m: _match_case(m.group(0), "trước"),
+        out,
+        flags=re.IGNORECASE,
+    )
+    out = re.sub(r"(?<=\d\s)ln\b", lambda m: _match_case(m.group(0), "lần"), out, flags=re.IGNORECASE)
+    out = re.sub(r"\bngy\b", lambda m: _match_case(m.group(0), "ngày"), out, flags=re.IGNORECASE)
+    return out
 
 def _is_pure_quantity_part(part: str) -> bool:
     low = part.lower()
@@ -82,7 +107,7 @@ def parse_medication_line(text: str, confidence: float = 1.0) -> Optional[Medica
         for extra in parts[1:]:
             if not _is_pure_quantity_part(extra) and extra not in instructions_parts:
                 instructions_parts.append(extra)
-    instructions = "; ".join(instructions_parts) if instructions_parts else None
+    instructions = _normalize_vi_ocr_instructions("; ".join(instructions_parts)) if instructions_parts else None
     if not drug_name:
         return None
 

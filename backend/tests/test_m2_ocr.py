@@ -1054,4 +1054,94 @@ def test_m2_31_save_ocr_review_blocks_overwrite_when_linked_to_m1_course(db_sess
     assert exc_info.value.status_code == 409
 
 
+def test_resolve_bhyt_generic_brand_parenthetical_format(db_session):
+    from app.modules.medication.service import MedicationOcrService
+    from app.services.ocr.schemas import MedicationItem
+
+    now = datetime.now(timezone.utc)
+    met_id = uuid4()
+    gold_id = uuid4()
+    db_session.add_all([
+        Drugs(
+            id=met_id,
+            brand_name="Metformin 500",
+            normalized_brand_name="metformin 500",
+            generic_name="Metformin",
+            strength="500mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=gold_id,
+            brand_name="Golddicron",
+            normalized_brand_name="golddicron",
+            generic_name="Gliclazide",
+            strength="30mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=uuid4(),
+            brand_name="Glisan 30 MR",
+            normalized_brand_name="glisan 30 mr",
+            generic_name="Gliclazide",
+            strength="30mg",
+            created_at=now,
+        ),
+    ])
+    db_session.commit()
+
+    cid1, st1, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Metformin (Metformin 500)", strength="500mg"), db_session
+    )
+    assert st1 == "MATCHED"
+    assert cid1 == met_id
+
+    cid2, st2, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Gliclazid (Golddicron)", strength="30mg"), db_session
+    )
+    assert st2 == "MATCHED"
+    assert cid2 == gold_id
+
+    # Strength conflict guard must still hold on Generic (Brand) format
+    cid3, st3, _ = MedicationOcrService._resolve_drug_entity(
+        MedicationItem(drug_name="Gliclazid (Golddicron)", strength="60mg"), db_session
+    )
+    assert st3 == "AMBIGUOUS"
+    assert cid3 is None
+
+
+def test_paddle_vietnamese_dosage_normalization():
+    from app.services.ocr.extraction import parse_medication_line
+
+    med = parse_medication_line(
+        "1. Gliclazid (Golddicron) 30mg - SL: 30 Viên - Ung trực khi ăn : SÁNG 1 viên CHIU 1 viên, 2 ln/ngy"
+    )
+    assert med is not None
+    assert med.drug_name == "Gliclazid (Golddicron)"
+    assert med.strength == "30mg"
+    assert med.quantity == 30
+    assert med.instructions == "Uống trước khi ăn : SÁNG 1 viên CHIỀU 1 viên, 2 lần/ngày"
+
+
+def test_vietocr_hybrid_guard_and_routing():
+    from app.services.ocr.ocr import _accept_vietocr_text, _needs_vietocr
+
+    # Pure numeric/date high-conf boxes skip VietOCR; drug/Vietnamese text always runs VietOCR
+    assert _needs_vietocr("03/07/2019", 0.98) is False
+    assert _needs_vietocr("1/1", 0.95) is False
+    assert _needs_vietocr("03/07/2019", 0.70) is True
+    assert _needs_vietocr("Hoạt huyết dưỡng não", 0.99) is True
+    assert _needs_vietocr("SL: 34 Viên", 0.99) is True
+
+    # Normal Vietnamese text accepted
+    assert _accept_vietocr_text("Đinh lăng, bạch quả (Hoạt huyết dưỡng não)", 0.94, "Đinh lăng, bch quả (Hot huyt dưng não)", 0.91) is True
+    # Seq2seq repetition loop rejected
+    assert _accept_vietocr_text("trong như thuy thuy thuy thuy", 0.80, "Đinh lăng", 0.90) is False
+    # Runaway length hallucination rejected
+    assert _accept_vietocr_text("a" * 50, 0.90, "SL: 34 Viên", 0.92) is False
+    # Low VietOCR confidence rejected when PaddleOCR CTC is high-confidence
+    assert _accept_vietocr_text("Metfơmin", 0.55, "Metformin 500", 0.95) is False
+
+
+
+
 

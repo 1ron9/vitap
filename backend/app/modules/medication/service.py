@@ -166,7 +166,9 @@ class MedicationOcrService:
         return mime_type
 
     @staticmethod
-    def _query_candidate_drugs(db: Session, query_name: str) -> List[Drugs]:
+    def _query_candidate_drugs(
+        db: Session, query_name: str, allow_catalog_fallback: bool = True
+    ) -> List[Drugs]:
         """Query candidate drugs via PostgreSQL pg_trgm GIN indexes or SQLite trigram LIKE filters."""
         cleaned = (query_name or "").strip().lower()
         if not cleaned:
@@ -178,15 +180,17 @@ class MedicationOcrService:
         seen_ids = set()
 
         if dialect == "postgresql":
-            sim_brand = func.similarity(func.coalesce(Drugs.normalized_brand_name, Drugs.brand_name), cleaned)
+            # Use raw indexed columns with pg_trgm '%' / ILIKE so idx_drugs_brand_name_trgm
+            # and idx_drugs_generic_name_trgm Bitmap Index Scans are used instead of seq scans.
+            sim_brand = func.similarity(Drugs.brand_name, cleaned)
             sim_generic = func.similarity(func.coalesce(Drugs.generic_name, ""), cleaned)
             best_sim = func.greatest(sim_brand, sim_generic)
             results = (
                 db.query(Drugs)
                 .filter(
                     or_(
-                        sim_brand >= 0.3,
-                        sim_generic >= 0.3,
+                        Drugs.brand_name.op("%")(cleaned),
+                        Drugs.generic_name.op("%")(cleaned),
                         Drugs.brand_name.ilike(f"%{escaped}%", escape="\\"),
                         Drugs.generic_name.ilike(f"%{escaped}%", escape="\\"),
                     )
@@ -249,7 +253,7 @@ class MedicationOcrService:
                         results.append(drug)
 
         # Shared accent-insensitive fallback (PostgreSQL unaccent + SQLite vitap_fold)
-        if not results:
+        if not results and allow_catalog_fallback:
             from app.modules.medication.catalog_search import CatalogSearch
 
             page = CatalogSearch(db).drugs(cleaned, None, 1, 25)
@@ -258,28 +262,61 @@ class MedicationOcrService:
                 results.extend(db.query(Drugs).filter(Drugs.id.in_(hit_ids)).all())
         return results
 
+    @staticmethod
+    def _extract_name_parts(raw_name: str) -> List[str]:
+        """Split BHYT 'Generic (Brand)' strings into full, inner brand, and outer generic query parts."""
+        parts: List[str] = []
+        if raw_name:
+            parts.append(raw_name)
+        for inner in re.findall(r"\(([^)]+)\)", raw_name):
+            cleaned_inner = re.sub(r"\s+", " ", inner).strip(" -:,+")
+            if cleaned_inner and sum(ch.isalpha() for ch in cleaned_inner) >= 2 and cleaned_inner not in parts:
+                parts.append(cleaned_inner)
+        if "(" in raw_name and ")" in raw_name:
+            outer = re.sub(r"\([^)]*\)", " ", raw_name)
+            cleaned_outer = re.sub(r"\s+", " ", outer).strip(" -:,+")
+            if cleaned_outer and sum(ch.isalpha() for ch in cleaned_outer) >= 2 and cleaned_outer not in parts:
+                parts.append(cleaned_outer)
+        return parts
+
     @classmethod
     def _resolve_drug_entity(cls, med: Any, db: Session) -> Tuple[Optional[UUID], str, List[Dict[str, Any]]]:
         """Resolve extracted medication against brand_name and generic_name with LASA safety guard."""
         raw_name = (med.drug_name or "").strip()
         raw_strength = (med.strength or "").strip()
-        q_norm = _fold_vi(raw_name)
-        q_first = next((ch for ch in q_norm if ch.isalnum()), "")
         q_strength_parts = _extract_strength_parts(raw_strength)
 
-        query_variants = [raw_name]
-        if raw_strength:
-            compact_str = raw_strength.replace(" ", "")
-            num_prefix = "".join(ch for ch in compact_str if ch.isdigit() or ch in ".,/")
-            for variant in (
-                f"{raw_name} {raw_strength}".strip(),
-                f"{raw_name} {compact_str}".strip(),
-                f"{raw_name} {num_prefix}".strip() if num_prefix else "",
-            ):
-                if variant and variant not in query_variants:
-                    query_variants.append(variant)
+        base_names = cls._extract_name_parts(raw_name)
+        query_variants: List[str] = []
+        compact_str = raw_strength.replace(" ", "") if raw_strength else ""
+        num_prefix = "".join(ch for ch in compact_str if ch.isdigit() or ch in ".,/") if compact_str else ""
+        for base in base_names:
+            if base not in query_variants:
+                query_variants.append(base)
+            if raw_strength:
+                for variant in (
+                    f"{base} {raw_strength}".strip(),
+                    f"{base} {compact_str}".strip(),
+                    f"{base} {num_prefix}".strip() if num_prefix else "",
+                ):
+                    if variant and variant not in query_variants:
+                        query_variants.append(variant)
 
-        candidate_drugs = cls._query_candidate_drugs(db, raw_name)
+        candidate_drugs: List[Drugs] = []
+        seen_cand_ids = set()
+        for base in base_names:
+            for drug in cls._query_candidate_drugs(db, base, allow_catalog_fallback=False):
+                if drug.id not in seen_cand_ids:
+                    seen_cand_ids.add(drug.id)
+                    candidate_drugs.append(drug)
+        if not candidate_drugs and base_names:
+            # Run accent-insensitive CatalogSearch fallback at most once (prefer inner brand name if split)
+            fallback_query = base_names[1] if len(base_names) > 1 else base_names[0]
+            for drug in cls._query_candidate_drugs(db, fallback_query, allow_catalog_fallback=True):
+                if drug.id not in seen_cand_ids:
+                    seen_cand_ids.add(drug.id)
+                    candidate_drugs.append(drug)
+
         best_match_id: Optional[UUID] = None
         best_rank: Tuple[bool, float] = (False, 0.0)
         best_score = 0.0
@@ -293,18 +330,19 @@ class MedicationOcrService:
             drug_strength_parts = _extract_strength_parts(drug.strength)
             strength_conflict = bool(q_strength_parts and drug_strength_parts and q_strength_parts != drug_strength_parts)
 
-            scores: List[Tuple[float, str]] = []
+            scores: List[Tuple[float, str, str]] = []
             for qv in query_variants:
                 qv_fold = _fold_vi(qv)
                 if brand_target:
-                    scores.append((calculate_similarity(qv_fold, _fold_vi(brand_target)), brand_target))
+                    scores.append((calculate_similarity(qv_fold, _fold_vi(brand_target)), brand_target, qv_fold))
                 if generic_target:
-                    scores.append((calculate_similarity(qv_fold, _fold_vi(generic_target)), generic_target))
+                    scores.append((calculate_similarity(qv_fold, _fold_vi(generic_target)), generic_target, qv_fold))
 
             if not scores:
                 continue
 
-            score, matched_target = max(scores, key=lambda item: item[0])
+            score, matched_target, matched_qv_fold = max(scores, key=lambda item: item[0])
+            q_first = next((ch for ch in matched_qv_fold if ch.isalnum()), "")
             t_norm = _fold_vi(matched_target.strip())
             t_first = next((ch for ch in t_norm if ch.isalnum()), "")
             first_char_ok = bool(q_first and t_first and q_first == t_first)
@@ -435,7 +473,7 @@ class MedicationOcrService:
             prescription_status=prescription.status,
             job_status=ocr_job.status,
             expires_at=_to_utc(prescription.expires_at),
-            poll_after_seconds=2,
+            poll_after_seconds=1,
             items=[],
         )
 

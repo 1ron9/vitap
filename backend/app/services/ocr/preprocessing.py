@@ -76,7 +76,7 @@ def enhance_and_denoise(img: Image.Image, binarize: bool = False) -> Image.Image
     """Apply denoising, contrast normalization, and optional adaptive thresholding."""
     if HAS_CV2:
         arr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2GRAY)
-        denoised = cv2.fastNlMeansDenoising(arr, None, h=10, templateWindowSize=7, searchWindowSize=21)
+        denoised = cv2.fastNlMeansDenoising(arr, None, h=5, templateWindowSize=7, searchWindowSize=11)
         if binarize:
              binary = cv2.adaptiveThreshold(
                  denoised, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 15, 8
