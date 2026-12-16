@@ -102,10 +102,10 @@ def _queue_expired_prescription_files():
 def run_once():
     _queue_expired_prescription_files()
     with engine.begin() as db:
-        # Recover leases after a process restart (at-least-once delivery).
+        # Recover leases after a process restart (5 min > worst-case local 25s + text_llm 12s + VLM 25s).
         expired = db.execute(text("""UPDATE background_jobs SET status = CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PENDING' END,
           error_code='LEASE_EXPIRED', locked_at=NULL
-          WHERE status='PROCESSING' AND locked_at < now() - interval '10 minutes'
+          WHERE status='PROCESSING' AND locked_at < now() - interval '5 minutes'
           RETURNING kind,payload,status""")).mappings().all()
         for stale in expired:
             if stale["kind"] != "PROCESS_OCR":
@@ -163,10 +163,55 @@ def run_once():
             db.execute(text("UPDATE background_jobs SET status='COMPLETED',completed_at=now(),locked_at=NULL WHERE id=:id AND attempts=:attempt"), {'id':job['id'],'attempt':job['attempts']})
     return True
 
+def _warmup_ocr_models() -> None:
+    """Preload PaddleOCR mobile det/rec and VietOCR weights on worker startup to eliminate cold-start latency."""
+    if not getattr(settings, "OCR_WARMUP_ON_START", False):
+        return
+    mode = (settings.OCR_MODE or "").lower()
+    if mode not in {"printed", "hybrid"}:
+        return
+    try:
+        from app.services.ocr.extraction import run_on_ocr_thread
+        from app.services.ocr.ocr import HAS_PADDLE, PrintedOCREngine
+
+        if not HAS_PADDLE:
+            logger.info("Skipping OCR warmup: PaddleOCR not installed.")
+            return
+        t0 = time.perf_counter()
+
+        def _do_warmup() -> None:
+            eng = PrintedOCREngine(
+                lang=settings.OCR_LANG,
+                device=settings.OCR_PADDLE_DEVICE,
+                use_mock=False,
+                det_model_name=getattr(settings, "OCR_DET_MODEL", None)
+                if not settings.OCR_PADDLE_DEVICE.startswith("gpu")
+                else None,
+                rec_model_name=getattr(settings, "OCR_REC_MODEL", None)
+                if not settings.OCR_PADDLE_DEVICE.startswith("gpu")
+                else None,
+                cpu_threads=getattr(settings, "OCR_CPU_THREADS", None),
+            )
+            eng._init_paddle()
+            eng._init_vietocr()
+
+        # Initialize Paddle/VietOCR on the same persistent OCR thread used by extract_prescription
+        run_on_ocr_thread(_do_warmup)
+        logger.info("OCR worker warmup completed in %.2fs", time.perf_counter() - t0)
+    except Exception as exc:
+        logger.warning("OCR worker warmup failed (will retry lazily per job): %s", exc)
+
+
 if __name__ == '__main__':
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     parser=argparse.ArgumentParser()
     parser.add_argument('--once',action='store_true')
     args=parser.parse_args()
+    if not args.once:
+        _warmup_ocr_models()
     backoff = 2
     while True:
         try:

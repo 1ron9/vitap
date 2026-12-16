@@ -7,13 +7,14 @@ Trích xuất tên thuốc, hàm lượng, liều dùng có cấu trúc từ hì
 import os
 from typing import Any, Dict, List, Optional
 from .extraction import extract_prescription
-from .schemas import MedicationItem, PrescriptionData
+from .schemas import PrescriptionData
 
 
 def extract_full_prescription(
     image_bytes: bytes,
     mode: Optional[str] = None,
     use_mock: Optional[bool] = None,
+    allow_fallback: Optional[bool] = None,
 ) -> PrescriptionData:
     """End-to-end extraction from image bytes to validated PrescriptionData."""
     if use_mock is None:
@@ -30,6 +31,7 @@ def extract_full_prescription(
         mode=mode,
         preprocess=True,
         use_mock=use_mock,
+        allow_fallback=allow_fallback,
     )
 
 

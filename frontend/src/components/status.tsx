@@ -103,7 +103,9 @@ export function StatusPill({
         ? 'border-sev-major bg-sev-major text-white'
         : severity === 'moderate'
           ? 'border-sev-moderate-line bg-sev-moderate text-sev-moderate-ink'
-          : 'border-red-line bg-red-bg text-red-ink'
+          : severity === 'minor'
+            ? 'border-sev-minor-line bg-sev-minor text-sev-minor-ink'
+            : 'border-red-line bg-red-bg text-red-ink'
     return (
       <span className={cn('inline-flex items-center rounded-full border', pad, tone)}>
         <TriangleAlert size={ic} aria-hidden />

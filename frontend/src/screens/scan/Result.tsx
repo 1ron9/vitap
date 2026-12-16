@@ -271,7 +271,10 @@ export function Result({
                 return
               }
               const list = drugs
-                .map((d) => `${d.name}${d.strength ? ` ${d.strength}` : ''}`.trim())
+                .map((d) => {
+                  const s = formatStrengthSuffix(d.name, d.strength)
+                  return `${d.name}${s ? ` ${s}` : ''}`.trim()
+                })
                 .filter(Boolean)
                 .join(', ')
               if (list) {
@@ -353,12 +356,14 @@ function InteractionCard({ pair, locked, muted, sa, sb, onAsk }: { pair: Pair; l
   const found = pair.status === 'INTERACTION_FOUND'
   const plain = isLocked ? 'Chưa thể kết luận vì đơn còn thuốc chưa nhận diện được. Sửa tên thuốc để xem kết quả đầy đủ.' : (pair.plain ?? pair.text)
   const technical = !isLocked && pair.plain ? pair.text : null
+  const displaySa = formatStrengthSuffix(pair.a, sa)
+  const displaySb = formatStrengthSuffix(pair.b, sb)
   return (
-    <li className={cn('rounded-xl border border-l-[3px] border-line-200 bg-surface px-4 pt-4 pb-1 shadow-e1 sm:px-5 sm:pt-5', isLocked || (muted && found) ? 'border-l-gray-line' : ACCENT[pair.status])}>
+    <li className={cn('rounded-xl border border-l-[3px] border-line-200 bg-surface px-4 pt-4 pb-1 shadow-e1 sm:px-5 sm:pt-5', isLocked || (muted && found) ? 'border-l-gray-line' : pairAccentClass(pair))}>
       <div className="flex flex-col gap-2.5">
         <p className="text-[15px] font-semibold text-ink-900">
-          {pair.a} {sa && <Mono className="font-normal text-ink-600">{sa}</Mono>} <span className="px-1 text-ink-400">+</span> {pair.b}{' '}
-          {sb && <Mono className="font-normal text-ink-600">{sb}</Mono>}
+          {pair.a} {displaySa && <Mono className="font-normal text-ink-600">{displaySa}</Mono>} <span className="px-1 text-ink-400">+</span> {pair.b}{' '}
+          {displaySb && <Mono className="font-normal text-ink-600">{displaySb}</Mono>}
         </p>
         <div>
           <StatusPill status={pair.status} severity={pair.severity} locked={isLocked} showSubline={!isLocked} muted={muted} />
@@ -502,6 +507,24 @@ const ACCENT: Record<InteractionStatus, string> = {
   NO_KNOWN_INTERACTION: 'border-l-slate-line',
 }
 
+function formatStrengthSuffix(name: string, strength?: string): string | undefined {
+  const s = strength?.trim()
+  if (!s) return undefined
+  const normName = name.toLowerCase().replace(/\s+/g, '')
+  const normStrength = s.toLowerCase().replace(/\s+/g, '')
+  if (normName.includes(normStrength)) return undefined
+  return s
+}
+
+function pairAccentClass(pair: Pair): string {
+  if (pair.status === 'INTERACTION_FOUND') {
+    if (pair.severity === 'major') return 'border-l-sev-major'
+    if (pair.severity === 'moderate') return 'border-l-sev-moderate'
+    if (pair.severity === 'minor') return 'border-l-sev-minor-line'
+  }
+  return ACCENT[pair.status]
+}
+
 export function PairCard({
   pair,
   locked,
@@ -525,11 +548,13 @@ export function PairCard({
     ? 'Chưa thể kết luận vì đơn còn thuốc chưa nhận diện được. Sửa tên thuốc để xem kết quả đầy đủ.'
     : (pair.plain ?? pair.text)
   const technical = !isLocked && pair.plain && pair.text !== pair.plain ? pair.text : null
+  const displaySa = formatStrengthSuffix(pair.a, sa)
+  const displaySb = formatStrengthSuffix(pair.b, sb)
   return (
-    <li className={cn('rounded-xl border border-l-[3px] border-line-200 bg-surface p-4 shadow-e1 sm:p-5', isLocked || (muted && pair.status === 'INTERACTION_FOUND') ? 'border-l-gray-line' : ACCENT[pair.status])}>
+    <li className={cn('rounded-xl border border-l-[3px] border-line-200 bg-surface p-4 shadow-e1 sm:p-5', isLocked || (muted && pair.status === 'INTERACTION_FOUND') ? 'border-l-gray-line' : pairAccentClass(pair))}>
       <p className="text-[15px] font-semibold text-ink-900">
-        {pair.a} {sa && <Mono className="font-normal text-ink-600">{sa}</Mono>} <span className="px-1 text-ink-400">+</span> {pair.b}{' '}
-        {sb && <Mono className="font-normal text-ink-600">{sb}</Mono>}
+        {pair.a} {displaySa && <Mono className="font-normal text-ink-600">{displaySa}</Mono>} <span className="px-1 text-ink-400">+</span> {pair.b}{' '}
+        {displaySb && <Mono className="font-normal text-ink-600">{displaySb}</Mono>}
       </p>
       <div className="mt-2.5">
         <StatusPill status={pair.status} severity={pair.severity} locked={isLocked} showSubline={!isLocked} muted={muted} />

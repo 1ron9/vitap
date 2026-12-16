@@ -45,10 +45,20 @@ services:
       <<: *database-environment
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       USE_MOCK_AI: ${USE_MOCK_AI:-true}
-      OCR_MODE: ${OCR_MODE:-printed}
+      OCR_MODE: ${OCR_MODE:-hybrid}
       OCR_LANG: ${OCR_LANG:-vi}
       OCR_PADDLE_DEVICE: ${OCR_PADDLE_DEVICE:-cpu}
-      OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-180}
+      OCR_DET_MODEL: ${OCR_DET_MODEL:-PP-OCRv5_mobile_det}
+      OCR_REC_MODEL: ${OCR_REC_MODEL:-latin_PP-OCRv5_mobile_rec}
+      OCR_CPU_THREADS: ${OCR_CPU_THREADS:-4}
+      OCR_ENABLE_VLM_FALLBACK: ${OCR_ENABLE_VLM_FALLBACK:-true}
+      OCR_ENABLE_TEXT_LLM_FALLBACK: ${OCR_ENABLE_TEXT_LLM_FALLBACK:-true}
+      OCR_VLM_MAX_CALLS_PER_MINUTE: ${OCR_VLM_MAX_CALLS_PER_MINUTE:-10}
+      OCR_VLM_DAILY_QUOTA: ${OCR_VLM_DAILY_QUOTA:-200}
+      OCR_LOCAL_TIMEOUT_SECONDS: ${OCR_LOCAL_TIMEOUT_SECONDS:-25}
+      OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-30}
+      OCR_RATE_LIMIT_PER_MINUTE: ${OCR_RATE_LIMIT_PER_MINUTE:-10}
+      GUEST_SESSION_RATE_LIMIT_PER_MINUTE: ${GUEST_SESSION_RATE_LIMIT_PER_MINUTE:-10}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.8-flash}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
@@ -82,15 +92,31 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
       STORAGE_ROOT: /app/storage
       USE_MOCK_AI: ${USE_MOCK_AI:-true}
-      OCR_MODE: ${OCR_MODE:-printed}
+      OCR_MODE: ${OCR_MODE:-hybrid}
       OCR_LANG: ${OCR_LANG:-vi}
       OCR_PADDLE_DEVICE: ${OCR_PADDLE_DEVICE:-cpu}
-      OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-180}
+      OCR_DET_MODEL: ${OCR_DET_MODEL:-PP-OCRv5_mobile_det}
+      OCR_REC_MODEL: ${OCR_REC_MODEL:-latin_PP-OCRv5_mobile_rec}
+      OCR_CPU_THREADS: ${OCR_CPU_THREADS:-4}
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: ${OCR_CPU_THREADS:-4}
+      OCR_ENABLE_VLM_FALLBACK: ${OCR_ENABLE_VLM_FALLBACK:-true}
+      OCR_ENABLE_TEXT_LLM_FALLBACK: ${OCR_ENABLE_TEXT_LLM_FALLBACK:-true}
+      OCR_VLM_MAX_CALLS_PER_MINUTE: ${OCR_VLM_MAX_CALLS_PER_MINUTE:-10}
+      OCR_VLM_DAILY_QUOTA: ${OCR_VLM_DAILY_QUOTA:-200}
+      OCR_WARMUP_ON_START: ${OCR_WARMUP_ON_START:-true}
+      DISABLE_MODEL_SOURCE_CHECK: ${DISABLE_MODEL_SOURCE_CHECK:-True}
+      OCR_LOCAL_TIMEOUT_SECONDS: ${OCR_LOCAL_TIMEOUT_SECONDS:-25}
+      OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-30}
+      OCR_RATE_LIMIT_PER_MINUTE: ${OCR_RATE_LIMIT_PER_MINUTE:-10}
+      GUEST_SESSION_RATE_LIMIT_PER_MINUTE: ${GUEST_SESSION_RATE_LIMIT_PER_MINUTE:-10}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.8-flash}
     volumes:
       - private_storage:/app/storage
       - paddlex_cache:/home/appuser/.paddlex
+      - vietocr_cache:/home/appuser/.cache
     depends_on:
       backend-init:
         condition: service_completed_successfully
@@ -99,3 +125,4 @@ volumes:
   private_storage:
   postgres_data:
   paddlex_cache:
+  vietocr_cache:

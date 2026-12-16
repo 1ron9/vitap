@@ -1,12 +1,14 @@
 """M3. Vision-Language Model (VLM) for Handwriting & Mixed Prescription Recognition."""
 
+from collections import deque
+from datetime import datetime, timezone
 import json
 import os
-import random
 import re
+import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 from .preprocessing import load_image
 
@@ -102,6 +104,70 @@ _DEFAULT_ROLLING_ALIASES = (
 )
 
 
+class VlmQuotaExceededError(RuntimeError):
+    """Raised when the local VLM API budget guard (per-minute or daily quota) is exhausted."""
+
+
+class VlmBudgetGuard:
+    """Thread-safe sliding-window rate limiter & UTC daily budget cap for VLM API calls."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._minute_calls: deque[float] = deque()
+        self._day_key: str = ""
+        self._day_count: int = 0
+
+    def try_acquire(self, max_per_minute: int, max_per_day: int) -> Tuple[bool, Optional[str]]:
+        now = time.monotonic()
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self._lock:
+            if self._day_key != today:
+                self._day_key = today
+                self._day_count = 0
+            cutoff = now - 60.0
+            while self._minute_calls and self._minute_calls[0] < cutoff:
+                self._minute_calls.popleft()
+            if max_per_minute > 0 and len(self._minute_calls) >= max_per_minute:
+                return False, f"vlm_rpm_limit:{max_per_minute}"
+            if max_per_day > 0 and self._day_count >= max_per_day:
+                return False, f"vlm_daily_quota:{max_per_day}"
+            self._minute_calls.append(now)
+            self._day_count += 1
+            return True, None
+
+    def reset(self) -> None:
+        with self._lock:
+            self._minute_calls.clear()
+            self._day_key = ""
+            self._day_count = 0
+
+
+_VLM_BUDGET_GUARD = VlmBudgetGuard()
+_TEXT_LLM_BUDGET_GUARD = VlmBudgetGuard()
+
+TEXT_PARSER_SYSTEM_PROMPT = """Bạn là hệ thống trích xuất dữ liệu đơn thuốc y tế Việt Nam từ văn bản OCR thô (raw_text).
+Hãy đọc văn bản OCR thô bên dưới (có thể đến từ đơn dạng bảng nhiều cột hoặc không đánh số thứ tự) và chuyển đổi chính xác sang JSON theo cấu trúc:
+{
+  "prescription_code": "Mã đơn thuốc nếu có hoặc null",
+  "facility_name": "Tên bệnh viện/phòng khám hoặc null",
+  "diagnosis": "Chẩn đoán bệnh hoặc null",
+  "medications": [
+    {
+      "drug_name": "Tên thuốc đúng theo văn bản (giữ hậu tố biệt dược và tên trong ngoặc; tách phần định lượng có đơn vị như 500mg, 150mg+20mg sang strength)",
+      "strength": "Hàm lượng kèm đơn vị hoặc null",
+      "quantity": 10,
+      "unit": "Đơn vị (Viên, Hộp, Gói, Ống, Lọ, Chai, Tuýp, Vỉ) hoặc null",
+      "instructions": "Hướng dẫn uống đúng theo văn bản hoặc null",
+      "confidence": 0.9
+    }
+  ]
+}
+Quy tắc bắt buộc:
+- CHỈ trích xuất các thuốc thực sự có mặt trong văn bản OCR cung cấp; tuyệt đối KHÔNG tự bịa thêm thuốc hoặc liều dùng.
+- Loại bỏ các dòng hành chính, kết quả cận lâm sàng/xét nghiệm, lời dặn cuối đơn và chữ ký bác sĩ khỏi danh sách thuốc.
+- Chỉ trả về chuỗi JSON hợp lệ, không kèm markdown giải thích."""
+
+
 def _resolve_fallback_models() -> List[str]:
     raw = os.environ.get("GEMINI_VISION_FALLBACK_MODELS", "")
     if not raw:
@@ -179,6 +245,13 @@ class VisionModelEngine:
             raise ValueError(f"Unsupported OCR provider: {self.provider!r}. Only 'gemini' is supported.")
         if not self.api_key or self.api_key == "your_gemini_api_key_here":
             raise RuntimeError("GEMINI_API_KEY is required for handwritten and mixed OCR")
+        from app.core.config import settings
+        allowed, limit_reason = _VLM_BUDGET_GUARD.try_acquire(
+            max_per_minute=int(getattr(settings, "OCR_VLM_MAX_CALLS_PER_MINUTE", 10)),
+            max_per_day=int(getattr(settings, "OCR_VLM_DAILY_QUOTA", 200)),
+        )
+        if not allowed:
+            raise VlmQuotaExceededError(f"VLM budget limit reached ({limit_reason})")
         return self._call_gemini(img)
 
     def _build_candidate_models(self) -> List[str]:
@@ -193,20 +266,30 @@ class VisionModelEngine:
         import google.generativeai as genai
 
         genai.configure(api_key=self.api_key)
-        candidates = self._build_candidate_models()
+        candidates = self._build_candidate_models()[:2]
         tried: Set[str] = set()
         last_exc: Optional[Exception] = None
+        total_deadline_s = max(5.0, min(float(self.timeout_seconds), 25.0))
+        deadline = time.monotonic() + total_deadline_s
 
         def _attempt_list(model_names: List[str]) -> Optional[Dict[str, Any]]:
             nonlocal last_exc
             if not model_names:
                 return None
-            per_attempt_timeout = min(self.timeout_seconds, max(30, 480 // max(1, len(model_names))))
             for candidate in model_names:
+                remaining = deadline - time.monotonic()
+                if remaining <= 1.0:
+                    last_exc = TimeoutError(f"VLM total deadline ({total_deadline_s:.1f}s) exceeded")
+                    return None
                 if candidate in tried or candidate in _UNAVAILABLE_MODELS:
                     continue
                 tried.add(candidate)
-                for attempt in range(3):
+                for attempt in range(2):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 1.0:
+                        last_exc = TimeoutError(f"VLM total deadline ({total_deadline_s:.1f}s) exceeded")
+                        return None
+                    per_attempt_timeout = min(15.0, remaining)
                     try:
                         model = genai.GenerativeModel(candidate, system_instruction=SYSTEM_PROMPT)
                         response = model.generate_content(
@@ -228,9 +311,10 @@ class VisionModelEngine:
                             _UNAVAILABLE_MODELS.add(candidate)
                             break
                         if any(code in msg for code in ("429", "quota", "resourceexhausted", "503", "unavailable", "deadline", "timed out")):
-                            if attempt < 2:
-                                backoff = (1.5 * (2 ** attempt)) + random.uniform(0.1, 0.6)
-                                time.sleep(backoff)
+                            rem_after = deadline - time.monotonic()
+                            if attempt < 1 and rem_after > 2.5:
+                                backoff = min(1.2, rem_after - 1.5)
+                                time.sleep(max(0.1, backoff))
                                 continue
                             break
                         raise
@@ -240,11 +324,12 @@ class VisionModelEngine:
         if result is not None:
             return result
 
-        # Auto-discover live Flash models once if all configured candidates failed with 404/429/503
-        discovered = [m for m in _discover_flash_models(genai) if m not in tried and m not in _UNAVAILABLE_MODELS]
-        result = _attempt_list(discovered)
-        if result is not None:
-            return result
+        # Auto-discover at most 1 live Flash model if configured candidates failed and deadline permits
+        if (deadline - time.monotonic()) > 3.0:
+            discovered = [m for m in _discover_flash_models(genai) if m not in tried and m not in _UNAVAILABLE_MODELS][:1]
+            result = _attempt_list(discovered)
+            if result is not None:
+                return result
 
         if last_exc is not None:
             raise last_exc
@@ -308,3 +393,113 @@ class VisionModelEngine:
             })
         data["medications"] = cleaned_meds
         return data
+
+
+class TextLlmParserEngine:
+    """Tier-2 lightweight Text-LLM parser: converts clean OCR raw_text -> structured prescription JSON.
+
+    Used when local OCR text is clear (high line confidence) but regex fails due to unfamiliar
+    hospital table layouts or structural anomalies — ~5-10x cheaper and faster than sending
+    the full prescription image to VisionModelEngine.
+    """
+
+    def __init__(
+        self,
+        provider: str = "gemini",
+        model_name: Optional[str] = None,
+        api_key: Optional[str] = None,
+        use_mock: bool = False,
+    ):
+        from app.core.config import settings
+
+        self.last_used_model: Optional[str] = None
+        self.provider = provider.lower()
+        self.model_name = model_name or getattr(settings, "GEMINI_MODEL", "gemini-3.1-flash-lite")
+        self.api_key = api_key or _resolve_gemini_api_key()
+        self.use_mock = use_mock
+        self.timeout_seconds = max(5.0, min(15.0, float(getattr(settings, "OCR_TIMEOUT_SECONDS", 30.0)) / 2.0))
+
+    def parse_raw_text(self, raw_text: str) -> Dict[str, Any]:
+        """Parse OCR raw_text into a sanitized PrescriptionData-compatible dictionary."""
+        if not raw_text or not raw_text.strip():
+            raise ValueError("raw_text is empty")
+
+        if self.use_mock:
+            out = dict(DEFAULT_MOCK_VLM_RESPONSE)
+            out["raw_text"] = raw_text
+            return out
+
+        if self.provider != "gemini":
+            raise ValueError(f"Unsupported Text-LLM provider: {self.provider!r}. Only 'gemini' is supported.")
+        if not self.api_key or self.api_key == "your_gemini_api_key_here":
+            raise RuntimeError("GEMINI_API_KEY is required for Text-LLM fallback parser")
+
+        from app.core.config import settings
+
+        rpm_cap = max(20, int(getattr(settings, "OCR_VLM_MAX_CALLS_PER_MINUTE", 10)) * 3)
+        daily_cap = max(500, int(getattr(settings, "OCR_VLM_DAILY_QUOTA", 200)) * 3)
+        allowed, limit_reason = _TEXT_LLM_BUDGET_GUARD.try_acquire(
+            max_per_minute=rpm_cap,
+            max_per_day=daily_cap,
+        )
+        if not allowed:
+            raise VlmQuotaExceededError(f"Text-LLM budget limit reached ({limit_reason})")
+
+        parsed = self._call_gemini_text(raw_text)
+        parsed["raw_text"] = raw_text
+        return VisionModelEngine._sanitize_vlm_payload(parsed)
+
+    def _build_candidate_models(self) -> List[str]:
+        candidates: List[str] = []
+        for name in (self.model_name, *_DEFAULT_ROLLING_ALIASES):
+            if name and name not in candidates and name not in _UNAVAILABLE_MODELS:
+                candidates.append(name)
+        return candidates
+
+    def _call_gemini_text(self, raw_text: str) -> Dict[str, Any]:
+        import google.generativeai as genai
+
+        genai.configure(api_key=self.api_key)
+        candidates = self._build_candidate_models()[:2]
+        last_exc: Optional[Exception] = None
+        prompt = f"Văn bản OCR thô của đơn thuốc:\n---\n{raw_text.strip()}\n---"
+        total_deadline_s = max(3.0, min(float(self.timeout_seconds), 12.0))
+        deadline = time.monotonic() + total_deadline_s
+
+        for candidate in candidates:
+            for attempt in range(2):
+                remaining = deadline - time.monotonic()
+                if remaining <= 1.0:
+                    last_exc = TimeoutError(f"Text-LLM total deadline ({total_deadline_s:.1f}s) exceeded")
+                    break
+                try:
+                    model = genai.GenerativeModel(candidate, system_instruction=TEXT_PARSER_SYSTEM_PROMPT)
+                    response = model.generate_content(
+                        prompt,
+                        generation_config={
+                            "response_mime_type": "application/json",
+                            "temperature": 0.0,
+                        },
+                        request_options={"timeout": min(8.0, remaining), "retry": None},
+                    )
+                    text_out = VisionModelEngine._extract_response_text(response)
+                    parsed = VisionModelEngine._clean_and_parse_json(text_out)
+                    self.last_used_model = candidate
+                    return parsed
+                except Exception as exc:
+                    last_exc = exc
+                    msg = str(exc).lower()
+                    if any(code in msg for code in ("404", "not found")):
+                        _UNAVAILABLE_MODELS.add(candidate)
+                        break
+                    if any(code in msg for code in ("429", "quota", "resourceexhausted", "503", "unavailable", "deadline", "timed out")):
+                        rem_after = deadline - time.monotonic()
+                        if attempt < 1 and rem_after > 2.0:
+                            time.sleep(min(0.8, rem_after - 1.2))
+                            continue
+                        break
+                    raise
+
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("Gemini Text-LLM parser call failed")
