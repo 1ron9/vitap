@@ -375,7 +375,7 @@ class MedicationOcrService:
                     candidate_drugs.append(drug)
 
         best_match_id: Optional[UUID] = None
-        best_rank: Tuple[bool, float] = (False, 0.0)
+        best_rank: Tuple[float, bool] = (0.0, False)
         best_score = 0.0
         best_first_char_ok = False
         best_strength_conflict = False
@@ -416,7 +416,7 @@ class MedicationOcrService:
                         "score": round(score, 3),
                     },
                 ))
-            cand_rank = (not strength_conflict, score)
+            cand_rank = (round(score, 4), not strength_conflict)
             if cand_rank > best_rank:
                 best_rank = cand_rank
                 best_score = score
@@ -424,7 +424,7 @@ class MedicationOcrService:
                 best_first_char_ok = first_char_ok
                 best_strength_conflict = strength_conflict
 
-        ranked_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        ranked_candidates.sort(key=lambda item: (round(item[1], 4), item[0]), reverse=True)
         candidates_list = [item[2] for item in ranked_candidates]
         ambiguous_tie = False
         lasa_pair_risk = False

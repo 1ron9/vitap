@@ -358,6 +358,8 @@ function InteractionCard({ pair, locked, muted, sa, sb, onAsk }: { pair: Pair; l
   const technical = !isLocked && pair.plain ? pair.text : null
   const displaySa = formatStrengthSuffix(pair.a, sa)
   const displaySb = formatStrengthSuffix(pair.b, sb)
+  const evidenceSources = pair.evidenceSources ?? []
+  const hasSources = pair.sources.length > 0 || evidenceSources.length > 0
   return (
     <li className={cn('rounded-xl border border-l-[3px] border-line-200 bg-surface px-4 pt-4 pb-1 shadow-e1 sm:px-5 sm:pt-5', isLocked || (muted && found) ? 'border-l-gray-line' : pairAccentClass(pair))}>
       <div className="flex flex-col gap-2.5">
@@ -373,7 +375,7 @@ function InteractionCard({ pair, locked, muted, sa, sb, onAsk }: { pair: Pair; l
       <p className="mt-2 text-sm text-ink-900">
         <span className="font-semibold">Việc nên làm:</span> Hỏi bác sĩ hoặc dược sĩ trước khi dùng cùng nhau.
       </p>
-      {pair.sources.length > 0 && (
+      {hasSources && (
         <p className="mt-2 text-xs text-ink-600">
           Nguồn:{' '}
           {pair.sources.map((s, i) => (
@@ -382,17 +384,32 @@ function InteractionCard({ pair, locked, muted, sa, sb, onAsk }: { pair: Pair; l
               <Mono className="font-medium text-brand-ink">[{i + 1}]</Mono> {SOURCES[s].title}
             </span>
           ))}
+          {evidenceSources.map((src, i) => (
+            <span key={`${src.source_name}-${i}`}>
+              {(pair.sources.length > 0 || i > 0) && ' · '}
+              <Mono className="font-medium text-brand-ink">[{pair.sources.length + i + 1}]</Mono> {src.source_name}
+            </span>
+          ))}
         </p>
       )}
 
       <div className="mt-3">
-        {(technical || pair.sources.length > 0) && (
+        {(technical || hasSources) && (
           <Disclosure title="Chi tiết chuyên môn">
             {technical && <p className="text-sm text-ink-900">{technical}</p>}
-            {pair.sources.length > 0 && (
+            {hasSources && (
               <div className={cn('flex flex-wrap items-center gap-2 overflow-x-auto no-scrollbar', technical && 'mt-3')}>
                 {pair.sources.map((s, i) => (
                   <SourceChip key={s} id={s} n={i + 1} />
+                ))}
+                {evidenceSources.map((src, i) => (
+                  <span
+                    key={`${src.source_name}-chip-${i}`}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line-200 bg-bg-50 px-2.5 text-[12px] text-ink-600"
+                  >
+                    <Mono className="font-medium text-brand-ink">[{pair.sources.length + i + 1}]</Mono> {src.source_name}
+                    {src.version ? <span className="text-ink-500">· v{src.version}</span> : null}
+                  </span>
                 ))}
                 <Button variant="ghost" size="sm" className="h-11" onClick={() => setQuotes((o) => !o)} aria-expanded={quotes} iconRight={<ChevronDown size={16} className={cn('transition-transform', quotes && 'rotate-180')} aria-hidden />}>
                   {quotes ? 'Ẩn trích dẫn' : 'Xem trích dẫn'}
@@ -415,7 +432,7 @@ function InteractionCard({ pair, locked, muted, sa, sb, onAsk }: { pair: Pair; l
                       <Mono>[{pair.sources.length + i + 1}]</Mono> {src.source_name}
                       {src.version ? <> · phiên bản <Mono>{src.version}</Mono></> : null}
                     </p>
-                    {src.excerpt ? `Tham chiếu: ${src.excerpt}` : null}
+                    {src.excerpt ? `Tham chiếu: ${src.excerpt}` : 'Đã đối chiếu từ cơ sở dữ liệu tương tác thuốc.'}
                   </blockquote>
                 ))}
               </div>
