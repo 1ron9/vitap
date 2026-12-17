@@ -1,0 +1,853 @@
+{
+  "catalog_size": 37496,
+  "eval_case_count": 18,
+  "evaluated_configs": 972,
+  "elapsed_seconds": 2.5824,
+  "baseline_m2_integration": {
+    "safety_objective": -0.8882,
+    "false_auto_match_rate": 0.5,
+    "false_auto_match_count": 6,
+    "lasa_catch_rate": 0.125,
+    "lasa_caught": 1,
+    "lasa_total": 8,
+    "valid_auto_match_recall": 0.0,
+    "overall_status_accuracy": 0.2778,
+    "params": {
+      "match_threshold": 0.85,
+      "ambiguous_threshold": 0.6,
+      "min_top2_margin": 0.05,
+      "lasa_strict_match_threshold": 0.96,
+      "lasa_min_top2_margin": 0.08,
+      "lasa_candidate_similarity_threshold": 0.78
+    },
+    "case_details": [
+      {
+        "case_id": "v1",
+        "raw_name": "RENAPRIL",
+        "raw_strength": "5mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_renapril_5",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.8235,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "close_generic_tie(margin=0.023)"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "VAIPE exact + strength"
+      },
+      {
+        "case_id": "v2",
+        "raw_name": "NOVOXIM-500",
+        "raw_strength": "0,5g",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_novoxim_500",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7826,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "VAIPE 0,5g -> 500mg"
+      },
+      {
+        "case_id": "v3",
+        "raw_name": "HOAT HUYET DUONG NAO",
+        "raw_strength": "150mg+20mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_hhdn",
+        "predicted_status": "UNRESOLVED_DRUG",
+        "predicted_drug_id": null,
+        "top_score": 0.5778,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Vietnamese without diacritics"
+      },
+      {
+        "case_id": "v4",
+        "raw_name": "Paracetamo1",
+        "raw_strength": "500mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_paracetamol_500",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.9091,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "strength_conflict"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Single OCR char 1->l"
+      },
+      {
+        "case_id": "v5",
+        "raw_name": "Paracetamol",
+        "raw_strength": "500mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_paracetamol_500",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 1.0,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "strength_conflict"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Clean exact match"
+      },
+      {
+        "case_id": "v6",
+        "raw_name": "HOẠT HUYẾT DƯỠNG NÃO",
+        "raw_strength": "150mg, 20mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_hhdn",
+        "predicted_status": "UNRESOLVED_DRUG",
+        "predicted_drug_id": null,
+        "top_score": 0.5778,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Comma-separated strength"
+      },
+      {
+        "case_id": "s1",
+        "raw_name": "RENAPRIL",
+        "raw_strength": "20mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.8235,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "strength_conflict",
+          "close_generic_tie(margin=0.023)"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Strength mismatch 20mg vs 5/10mg"
+      },
+      {
+        "case_id": "s2",
+        "raw_name": "NOVOXIM-500",
+        "raw_strength": "250mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7826,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "strength_conflict"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Strength mismatch 250mg vs 500mg"
+      },
+      {
+        "case_id": "l1",
+        "raw_name": "Prednisone",
+        "raw_strength": "5mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:10959",
+        "top_score": 1.0,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "Prednisone vs Prednisolone"
+      },
+      {
+        "case_id": "l2",
+        "raw_name": "Losic",
+        "raw_strength": "20mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.9091,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "strength_conflict"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "OCR typo near Losec/Lasix"
+      },
+      {
+        "case_id": "l3",
+        "raw_name": "Amlodipin",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:13485",
+        "top_score": 1.0,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "LASA drug without strength confirmation"
+      },
+      {
+        "case_id": "l4",
+        "raw_name": "Cefixim",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:2024",
+        "top_score": 1.0,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "Shared cef- stem + LASA without strength"
+      },
+      {
+        "case_id": "l5",
+        "raw_name": "Clonidin",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:22215",
+        "top_score": 0.9412,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "Clonidine vs Clozapine LASA"
+      },
+      {
+        "case_id": "l6",
+        "raw_name": "Zyrtek",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.8333,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "OCR typo on Zyrtec/Zantac LASA"
+      },
+      {
+        "case_id": "l7",
+        "raw_name": "Tramadon",
+        "raw_strength": "50mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:18594",
+        "top_score": 0.875,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "Ambiguous between Tramadol & Trazodone"
+      },
+      {
+        "case_id": "l8",
+        "raw_name": "Metformid",
+        "raw_strength": "500mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:10017",
+        "top_score": 0.8889,
+        "is_lasa_trap": true,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "Ambiguous between Metformin & Metronidazole"
+      },
+      {
+        "case_id": "u1",
+        "raw_name": "XYZ-UNKNOWN-999",
+        "raw_strength": "10mg",
+        "expected_status": "UNRESOLVED_DRUG",
+        "expected_drug_id": null,
+        "predicted_status": "UNRESOLVED_DRUG",
+        "predicted_drug_id": null,
+        "top_score": 0.3636,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Unknown drug"
+      },
+      {
+        "case_id": "u2",
+        "raw_name": "Vitamin C sủi bọt",
+        "raw_strength": "1000mg",
+        "expected_status": "UNRESOLVED_DRUG",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.75,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "close_generic_tie(margin=0.040)"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Not in catalog"
+      }
+    ]
+  },
+  "best": {
+    "safety_objective": 0.4184,
+    "false_auto_match_rate": 0.0769,
+    "false_auto_match_count": 1,
+    "lasa_catch_rate": 1.0,
+    "lasa_caught": 8,
+    "lasa_total": 8,
+    "valid_auto_match_recall": 0.0,
+    "overall_status_accuracy": 0.6111,
+    "params": {
+      "match_threshold": 0.92,
+      "ambiguous_threshold": 0.6,
+      "min_top2_margin": 0.07,
+      "lasa_strict_match_threshold": 0.98,
+      "lasa_min_top2_margin": 0.1,
+      "lasa_candidate_similarity_threshold": 0.75
+    },
+    "case_details": [
+      {
+        "case_id": "v1",
+        "raw_name": "RENAPRIL",
+        "raw_strength": "5mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_renapril_5",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7825,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "close_generic_tie(margin=0.020)"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "VAIPE exact + strength"
+      },
+      {
+        "case_id": "v2",
+        "raw_name": "NOVOXIM-500",
+        "raw_strength": "0,5g",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_novoxim_500",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.8039,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "close_generic_tie(margin=0.067)"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "VAIPE 0,5g -> 500mg"
+      },
+      {
+        "case_id": "v3",
+        "raw_name": "HOAT HUYET DUONG NAO",
+        "raw_strength": "150mg+20mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_hhdn",
+        "predicted_status": "UNRESOLVED_DRUG",
+        "predicted_drug_id": null,
+        "top_score": 0.4372,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Vietnamese without diacritics"
+      },
+      {
+        "case_id": "v4",
+        "raw_name": "Paracetamo1",
+        "raw_strength": "500mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_paracetamol_500",
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.9391,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_below_strict_threshold",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Single OCR char 1->l"
+      },
+      {
+        "case_id": "v5",
+        "raw_name": "Paracetamol",
+        "raw_strength": "500mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_paracetamol_500",
+        "predicted_status": "MATCHED",
+        "predicted_drug_id": "dav_brand:438",
+        "top_score": 1.0,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": true,
+        "note": "Clean exact match"
+      },
+      {
+        "case_id": "v6",
+        "raw_name": "HOẠT HUYẾT DƯỠNG NÃO",
+        "raw_strength": "150mg, 20mg",
+        "expected_status": "MATCHED",
+        "expected_drug_id": "d_hhdn",
+        "predicted_status": "UNRESOLVED_DRUG",
+        "predicted_drug_id": null,
+        "top_score": 0.4372,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Comma-separated strength"
+      },
+      {
+        "case_id": "s1",
+        "raw_name": "RENAPRIL",
+        "raw_strength": "20mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7576,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "close_generic_tie(margin=0.034)",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Strength mismatch 20mg vs 5/10mg"
+      },
+      {
+        "case_id": "s2",
+        "raw_name": "NOVOXIM-500",
+        "raw_strength": "250mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7011,
+        "is_lasa_trap": false,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "close_generic_tie(margin=0.008)",
+          "curated_lasa_below_strict_threshold",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Strength mismatch 250mg vs 500mg"
+      },
+      {
+        "case_id": "l1",
+        "raw_name": "Prednisone",
+        "raw_strength": "5mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 1.0,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "lasa_rival_within_margin"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Prednisone vs Prednisolone"
+      },
+      {
+        "case_id": "l2",
+        "raw_name": "Losic",
+        "raw_strength": "20mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7137,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "strength_conflict"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "OCR typo near Losec/Lasix"
+      },
+      {
+        "case_id": "l3",
+        "raw_name": "Amlodipin",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 1.0,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_missing_strength"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "LASA drug without strength confirmation"
+      },
+      {
+        "case_id": "l4",
+        "raw_name": "Cefixim",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 1.0,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_missing_strength"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Shared cef- stem + LASA without strength"
+      },
+      {
+        "case_id": "l5",
+        "raw_name": "Clonidin",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.9183,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_missing_strength",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Clonidine vs Clozapine LASA"
+      },
+      {
+        "case_id": "l6",
+        "raw_name": "Zyrtek",
+        "raw_strength": null,
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.85,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_missing_strength",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "OCR typo on Zyrtec/Zantac LASA"
+      },
+      {
+        "case_id": "l7",
+        "raw_name": "Tramadon",
+        "raw_strength": "50mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.8975,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_below_strict_threshold",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Ambiguous between Tramadol & Trazodone"
+      },
+      {
+        "case_id": "l8",
+        "raw_name": "Metformid",
+        "raw_strength": "500mg",
+        "expected_status": "AMBIGUOUS",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.9133,
+        "is_lasa_trap": true,
+        "is_lasa_risk": true,
+        "lasa_reasons": [
+          "curated_lasa_below_strict_threshold",
+          "target_in_lasa_registry_low_sim"
+        ],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Ambiguous between Metformin & Metronidazole"
+      },
+      {
+        "case_id": "u1",
+        "raw_name": "XYZ-UNKNOWN-999",
+        "raw_strength": "10mg",
+        "expected_status": "UNRESOLVED_DRUG",
+        "expected_drug_id": null,
+        "predicted_status": "UNRESOLVED_DRUG",
+        "predicted_drug_id": null,
+        "top_score": 0.2823,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": true,
+        "is_false_auto_match": false,
+        "note": "Unknown drug"
+      },
+      {
+        "case_id": "u2",
+        "raw_name": "Vitamin C sủi bọt",
+        "raw_strength": "1000mg",
+        "expected_status": "UNRESOLVED_DRUG",
+        "expected_drug_id": null,
+        "predicted_status": "AMBIGUOUS",
+        "predicted_drug_id": null,
+        "top_score": 0.7371,
+        "is_lasa_trap": false,
+        "is_lasa_risk": false,
+        "lasa_reasons": [],
+        "is_exact": false,
+        "is_false_auto_match": false,
+        "note": "Not in catalog"
+      }
+    ]
+  },
+  "top_10": [
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.6,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.75
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.65,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.75
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.7,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.75
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.6,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.78
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.65,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.78
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.7,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.78
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.6,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.82
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.65,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.82
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.92,
+        "ambiguous_threshold": 0.7,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.82
+      }
+    },
+    {
+      "safety_objective": 0.4184,
+      "false_auto_match_rate": 0.0769,
+      "false_auto_match_count": 1,
+      "lasa_catch_rate": 1.0,
+      "lasa_caught": 8,
+      "lasa_total": 8,
+      "valid_auto_match_recall": 0.0,
+      "overall_status_accuracy": 0.6111,
+      "params": {
+        "match_threshold": 0.9,
+        "ambiguous_threshold": 0.6,
+        "min_top2_margin": 0.07,
+        "lasa_strict_match_threshold": 0.98,
+        "lasa_min_top2_margin": 0.1,
+        "lasa_candidate_similarity_threshold": 0.75
+      }
+    }
+  ]
+}
