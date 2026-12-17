@@ -35,8 +35,8 @@ services:
   backend-init:
     build: *backend-build
     environment: *database-environment
-    # Ghi chú: nếu có dữ liệu nguồn M2, chạy thêm `python -m data_seed.import_m2_v1` sau khi init.
-    command: ["sh", "-ec", "alembic upgrade head && python -m data_seed.seed_m3_fixture"]
+    # Seed dữ liệu mẫu M2 (idempotent) + fixture M3; khi có dữ liệu nguồn đầy đủ chạy thêm `python -m data_seed.import_m2_v1`.
+    command: ["sh", "-ec", "alembic upgrade head && python -m data_seed.seed_dev && python -m data_seed.seed_m3_fixture"]
     depends_on:
       db:
         condition: service_healthy
