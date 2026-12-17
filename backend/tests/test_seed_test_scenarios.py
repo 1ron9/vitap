@@ -51,3 +51,57 @@ def test_generate_fixtures_dict_structure():
     assert len(fixtures["patient.ddi@vitap.vn"]["prescriptions"]) >= 1
     assert fixtures["patient.empty@vitap.vn"]["entries"] == []
 
+
+def test_seed_test_scenarios_coexists_with_seed_dev_and_imported_catalog(db_session: Session):
+    from uuid import uuid4
+    from app.modules.medication.models import DrugIngredients, DrugInteractions, Drugs, Ingredients
+    from data_seed.seed_test_scenarios import deterministic_uuid
+
+    # Simulate seed_dev occupying 10000000-0000-4000-8000-000000000001/002
+    db_session.add_all([
+        Ingredients(
+            id=UUID("10000000-0000-4000-8000-000000000001"),
+            name="Demo ingredient 1",
+            normalized_name="demo ingredient 1",
+        ),
+        Ingredients(
+            id=UUID("10000000-0000-4000-8000-000000000002"),
+            name="Demo ingredient 2",
+            normalized_name="demo ingredient 2",
+        ),
+    ])
+    # Simulate import_m2_v1 already having Clopidogrel + Omeprazole with distinct UUIDs and a DDI rule
+    ext_clop_id = uuid4()
+    ext_omep_id = uuid4()
+    a_id, b_id = (ext_clop_id, ext_omep_id) if ext_clop_id < ext_omep_id else (ext_omep_id, ext_clop_id)
+    db_session.add_all([
+        Ingredients(id=ext_clop_id, name="Clopidogrel", normalized_name="clopidogrel"),
+        Ingredients(id=ext_omep_id, name="Omeprazole", normalized_name="omeprazole"),
+    ])
+    db_session.flush()
+    db_session.add(
+        DrugInteractions(
+            id=uuid4(),
+            ingredient_a_id=a_id,
+            ingredient_b_id=b_id,
+            severity="MAJOR",
+            description="Existing DDInter rule",
+        )
+    )
+    db_session.commit()
+
+    # Must succeed idempotently without colliding with seed_dev UUIDs or UNIQUE(normalized_name)
+    ids = seed_test_scenarios(db_session)
+    seed_test_scenarios(db_session)
+    assert len(ids) == 3
+
+    # Plavix & Losec must link to the real clopidogrel/omeprazole IDs, not Demo ingredient 1/2
+    plavix_id = deterministic_uuid("drug.plavix")
+    losec_id = deterministic_uuid("drug.losec")
+    assert db_session.get(Drugs, plavix_id) is not None
+    assert db_session.get(Drugs, losec_id) is not None
+    assert db_session.get(DrugIngredients, (plavix_id, ext_clop_id)) is not None
+    assert db_session.get(DrugIngredients, (losec_id, ext_omep_id)) is not None
+    assert db_session.query(DrugInteractions).filter_by(ingredient_a_id=a_id, ingredient_b_id=b_id).count() == 1
+
+
