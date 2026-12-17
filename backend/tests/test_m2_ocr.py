@@ -1125,12 +1125,14 @@ def test_paddle_vietnamese_dosage_normalization():
 def test_vietocr_hybrid_guard_and_routing():
     from app.services.ocr.ocr import _accept_vietocr_text, _needs_vietocr
 
-    # Pure numeric/date high-conf boxes skip VietOCR; drug/Vietnamese text always runs VietOCR
+    # Pure numeric/date and clean high-conf CTC SL quantity boxes skip VietOCR;
+    # low-conf SL lines and drug/Vietnamese text still run VietOCR
     assert _needs_vietocr("03/07/2019", 0.98) is False
     assert _needs_vietocr("1/1", 0.95) is False
     assert _needs_vietocr("03/07/2019", 0.70) is True
     assert _needs_vietocr("Hoạt huyết dưỡng não", 0.99) is True
-    assert _needs_vietocr("SL: 34 Viên", 0.99) is True
+    assert _needs_vietocr("SL: 34 Viên", 0.99) is False
+    assert _needs_vietocr("SL: 34 Viên", 0.70) is True
 
     # Normal Vietnamese text accepted
     assert _accept_vietocr_text("Đinh lăng, bạch quả (Hoạt huyết dưỡng não)", 0.94, "Đinh lăng, bch quả (Hot huyt dưng não)", 0.91) is True
@@ -1140,6 +1142,147 @@ def test_vietocr_hybrid_guard_and_routing():
     assert _accept_vietocr_text("a" * 50, 0.90, "SL: 34 Viên", 0.92) is False
     # Low VietOCR confidence rejected when PaddleOCR CTC is high-confidence
     assert _accept_vietocr_text("Metfơmin", 0.55, "Metformin 500", 0.95) is False
+
+
+# ==============================================================================
+# Group 6 (8 cases): Adversarial OCR -> Entity Resolution & LASA safety guards
+# ==============================================================================
+
+
+@pytest.mark.parametrize(
+    "raw_line,expected_status,expected_brand",
+    [
+        # Cleaned BHYT lines from real scans must resolve to MATCHED
+        ("1 M Metformin (Metformin 500) 500mg", "MATCHED", "Metformin 500"),
+        (") Bisoprolol (SaviProlol 2,5) 2,5mg", "MATCHED", "SaviProlol 2,5"),
+        ("3) ENALAPRIL 5mg", "MATCHED", "Aginaril"),
+        # Strength mismatch on same brand must never auto-MATCH (must stay AMBIGUOUS)
+        ("1) Metformin (Metformin 500) 850mg", "AMBIGUOUS", None),
+        ("2) Bisoprolol (SaviProlol 2,5) 5mg", "AMBIGUOUS", None),
+        # LASA look-alike / OCR confusion must never auto-MATCH wrong drug (must stay AMBIGUOUS)
+        ("1) Celex", "AMBIGUOUS", None),
+        ("2) Metformidazol 500mg", "AMBIGUOUS", None),
+        # Completely out-of-catalog herbal drug must stay UNRESOLVED_DRUG
+        ("1) BỒ GAN P/H 125mg+100mg+25mg", "UNRESOLVED_DRUG", None),
+    ],
+)
+def test_adversarial_ocr_to_entity_resolution_safety_guards(
+    db_session, raw_line, expected_status, expected_brand
+):
+    from app.modules.medication.service import MedicationOcrService
+    from app.services.ocr.extraction import parse_medication_line
+
+    now = datetime.now(timezone.utc)
+    drugs = [
+        Drugs(
+            id=uuid4(),
+            brand_name="Metformin 500",
+            normalized_brand_name="metformin 500",
+            generic_name="Metformin",
+            strength="500mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=uuid4(),
+            brand_name="SaviProlol 2,5",
+            normalized_brand_name="saviprolol 2,5",
+            generic_name="Bisoprolol",
+            strength="2,5mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=uuid4(),
+            brand_name="Aginaril",
+            normalized_brand_name="aginaril",
+            generic_name="Enalapril",
+            strength="5mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=uuid4(),
+            brand_name="Celebrex 200mg",
+            normalized_brand_name="celebrex 200mg",
+            generic_name="Celecoxib",
+            strength="200mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=uuid4(),
+            brand_name="Celexa 20mg",
+            normalized_brand_name="celexa 20mg",
+            generic_name="Citalopram",
+            strength="20mg",
+            created_at=now,
+        ),
+        Drugs(
+            id=uuid4(),
+            brand_name="Metronidazol 250mg",
+            normalized_brand_name="metronidazol 250mg",
+            generic_name="Metronidazole",
+            strength="250mg",
+            created_at=now,
+        ),
+    ]
+    db_session.add_all(drugs)
+    db_session.commit()
+
+    med = parse_medication_line(raw_line)
+    assert med is not None
+    cid, status_out, _ = MedicationOcrService._resolve_drug_entity(med, db_session)
+    assert status_out == expected_status
+    if expected_brand is None:
+        assert cid is None
+    else:
+        matched = db_session.get(Drugs, cid)
+        assert matched is not None
+        assert matched.brand_name == expected_brand
+
+
+# ==============================================================================
+# Group 7 (6 cases): VLM JSON resilience & corrupted image upload guards
+# ==============================================================================
+
+
+@pytest.mark.parametrize(
+    "raw_json,expected_count",
+    [
+        # Markdown-fenced JSON with preamble prose
+        ('Here is the result:\n```json\n{"medications": [{"drug_name": "Panadol", "strength": "500mg", "quantity": 10}]}\n```', 1),
+        # Missing medications key sanitized to empty list
+        ('{"raw_text": "blank"}', 0),
+        # Negative quantity, out-of-range confidence, empty drug_name filtered/clamped
+        ('{"medications": [{"drug_name": "", "quantity": 5}, {"drug_name": "Enalapril", "quantity": -3, "confidence": 1.8}]}', 1),
+    ],
+)
+def test_vlm_json_parser_and_sanitizer_handles_adversarial_payloads(raw_json, expected_count):
+    from app.services.ocr.vision_model import VisionModelEngine
+
+    parsed = VisionModelEngine._clean_and_parse_json(raw_json)
+    sanitized = VisionModelEngine._sanitize_vlm_payload(parsed)
+    assert len(sanitized["medications"]) == expected_count
+    if expected_count == 1 and sanitized["medications"][0]["drug_name"] == "Enalapril":
+        assert sanitized["medications"][0]["quantity"] is None
+        assert sanitized["medications"][0]["confidence"] == 1.0
+
+
+@pytest.mark.parametrize("malformed", ["not json at all", "[1, 2, 3]"])
+def test_vlm_json_parser_rejects_non_object_or_truncated_json(malformed):
+    from app.services.ocr.vision_model import VisionModelEngine
+
+    with pytest.raises(ValueError):
+        VisionModelEngine._clean_and_parse_json(malformed)
+
+
+def test_corrupted_jpeg_bytes_rejected_by_upload_endpoint(client, db_session):
+    token = create_test_guest(client)
+    corrupted_jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00corrupted_truncated_bytes"
+    res = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"X-Guest-Token": token},
+        files={"image_file": ("broken.jpg", corrupted_jpeg, "image/jpeg")},
+    )
+    assert res.status_code in (415, 422)
+
 
 
 

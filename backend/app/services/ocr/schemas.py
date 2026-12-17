@@ -24,3 +24,6 @@ class PrescriptionData(BaseModel):
     diagnosis: Optional[str] = Field(default=None, description="Chẩn đoán bệnh")
     raw_text: str = Field(default="", description="Văn bản thô nhận dạng được")
     medications: List[MedicationItem] = Field(default_factory=list, description="Danh sách thuốc trích xuất")
+    fallback_triggered: bool = Field(default=False, description="Đã kích hoạt fallback sang VLM hay chưa")
+    fallback_reason: Optional[str] = Field(default=None, description="Lý do kích hoạt fallback VLM (nếu có)")
+    stage_timings_ms: Optional[Dict[str, float]] = Field(default=None, description="Thời gian xử lý từng bước (ms)")

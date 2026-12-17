@@ -20,8 +20,23 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 
 COPY backend/ /app/
 
+ENV OCR_DET_MODEL=PP-OCRv5_mobile_det \
+    OCR_REC_MODEL=latin_PP-OCRv5_mobile_rec \
+    OCR_CPU_THREADS=4 \
+    OMP_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=4 \
+    OCR_WARMUP_ON_START=true \
+    DISABLE_MODEL_SOURCE_CHECK=True
+
 RUN useradd --create-home appuser && mkdir -p /app/storage /home/appuser/.paddlex /home/appuser/.cache \
     && chown -R appuser:appuser /app /home/appuser/.paddlex /home/appuser/.cache
 USER appuser
+
+# Optional offline weight baking: docker build --build-arg PRELOAD_OCR_MODELS=true -f Dockerfile.worker .
+ARG PRELOAD_OCR_MODELS=false
+RUN if [ "$PRELOAD_OCR_MODELS" = "true" ]; then \
+      DISABLE_MODEL_SOURCE_CHECK=False python -c "from app.services.ocr.ocr import PrintedOCREngine; e = PrintedOCREngine(lang='vi', device='cpu'); e._init_paddle(); e._init_vietocr()"; \
+    fi
 
 CMD ["python", "-m", "app.workers.runner"]

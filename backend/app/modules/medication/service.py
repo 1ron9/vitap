@@ -1,6 +1,7 @@
 """Medication and Prescription OCR domain service."""
 from datetime import datetime, timedelta, timezone
 import io
+import logging
 import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
@@ -31,6 +32,54 @@ from app.services.ocr.schemas import MedicationItem
 from app.shared.principal import require_ai_consent
 from app.workers.models import BackgroundJob
 
+logger = logging.getLogger(__name__)
+DEFAULT_LASA_PAIRS: Tuple[Tuple[str, str], ...] = (
+    ("prednisone", "prednisolone"),
+    ("prednison", "prednisolon"),
+    ("losec", "lasix"),
+    ("amlodipine", "amiloride"),
+    ("amlodipin", "amilorid"),
+    ("cefixime", "cefalexin"),
+    ("cefixim", "cefalexin"),
+    ("cefuroxime", "cefotaxime"),
+    ("cefuroxim", "cefotaxim"),
+    ("cefotaxime", "ceftriaxone"),
+    ("cefotaxim", "ceftriaxon"),
+    ("clonidine", "clozapine"),
+    ("clonidin", "clozapin"),
+    ("glipizide", "glyburide"),
+    ("glipizid", "glyburid"),
+    ("tramadol", "trazodone"),
+    ("tramadol", "trazodon"),
+    ("hydralazine", "hydroxyzine"),
+    ("hydralazin", "hydroxyzin"),
+    ("zyrtec", "zantac"),
+    ("daonil", "danazol"),
+    ("metformin", "metronidazole"),
+    ("metformin", "metronidazol"),
+    ("celebrex", "celexa"),
+    ("enalapril", "ramipril"),
+    ("perindopril", "ramipril"),
+    ("atorvastatin", "rosuvastatin"),
+    ("atorvastatin", "simvastatin"),
+    ("paracetamol", "pantoprazole"),
+    ("paracetamol", "pantoprazol"),
+    ("novoxim", "novocain"),
+    ("augmentin", "amoxicillin"),
+    ("diclofenac", "diazepam"),
+    ("carbamazepine", "oxcarbazepine"),
+    ("lamictal", "lamisil"),
+    ("xanax", "zantac"),
+    ("vinblastine", "vincristine"),
+    ("dopamine", "dobutamine"),
+    ("ephedrine", "epinephrine"),
+)
+_LASA_PAIR_SET = {
+    (a.lower(), b.lower()) for a, b in DEFAULT_LASA_PAIRS
+} | {
+    (b.lower(), a.lower()) for a, b in DEFAULT_LASA_PAIRS
+}
+
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 DEFAULT_DRAFT_TTL_HOURS = 24
@@ -46,17 +95,25 @@ def _fold_vi(text: str) -> str:
 
 
 def _extract_strength_parts(text: Optional[str]) -> Tuple[Tuple[str, str], ...]:
-    """Extract normalized (number, unit) pairs so 500mg != 500mcg and 500.0 == 500."""
+    """Extract canonicalized (number, unit) pairs so 0,5g == 500mg, 500mg != 500mcg, and order-insensitive."""
     if not text:
         return ()
     unit_map = {"µg": "mcg", "ug": "mcg", "ui": "iu"}
     parts: List[Tuple[str, str]] = []
     for num_raw, unit_raw in re.findall(r"(\d+(?:[.,]\d+)?)\s*(mg|g|mcg|µg|ug|ml|iu|ui|mmol|%)?", text.lower()):
-        num = num_raw.replace(",", ".")
-        if "." in num:
-            num = num.rstrip("0").rstrip(".")
         unit = unit_map.get(unit_raw, unit_raw)
+        try:
+            val = float(num_raw.replace(",", "."))
+            if unit == "g":
+                val = val * 1000.0
+                unit = "mg"
+            num = f"{val:.6f}".rstrip("0").rstrip(".")
+        except ValueError:
+            num = num_raw.replace(",", ".")
+            if "." in num:
+                num = num.rstrip("0").rstrip(".")
         parts.append((num, unit))
+    parts.sort(key=lambda pair: (pair[1], pair[0]))
     return tuple(parts)
 
 
@@ -370,18 +427,30 @@ class MedicationOcrService:
         ranked_candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
         candidates_list = [item[2] for item in ranked_candidates]
         ambiguous_tie = False
+        lasa_pair_risk = False
         if len(ranked_candidates) >= 2 and ranked_candidates[0][0] == ranked_candidates[1][0]:
             top0, top1 = candidates_list[0], candidates_list[1]
+            id0 = _fold_vi(top0.get("generic_name") or top0.get("brand_name") or "")
+            id1 = _fold_vi(top1.get("generic_name") or top1.get("brand_name") or "")
             if (ranked_candidates[0][1] - ranked_candidates[1][1]) < 0.05:
-                id0 = _fold_vi(top0.get("generic_name") or top0.get("brand_name") or "")
-                id1 = _fold_vi(top1.get("generic_name") or top1.get("brand_name") or "")
                 ambiguous_tie = id0 != id1
+            if id0 != id1 and best_score < 0.98:
+                n0_tokens = set(_fold_vi(f"{top0.get('brand_name') or ''} {top0.get('generic_name') or ''}").split())
+                n1_tokens = set(_fold_vi(f"{top1.get('brand_name') or ''} {top1.get('generic_name') or ''}").split())
+                for t0 in n0_tokens:
+                    for t1 in n1_tokens:
+                        if (t0, t1) in _LASA_PAIR_SET:
+                            lasa_pair_risk = True
+                            break
+                    if lasa_pair_risk:
+                        break
 
         if (
             best_score >= 0.85
             and (best_score >= 0.99 or best_first_char_ok)
             and not best_strength_conflict
             and not ambiguous_tie
+            and not lasa_pair_risk
         ):
             resolution_status = "MATCHED"
             candidate_drug_id = best_match_id
@@ -429,7 +498,7 @@ class MedicationOcrService:
             created_at=now,
         )
         mode = settings.OCR_MODE.lower()
-        if mode == "printed":
+        if mode in {"printed", "hybrid"}:
             model_name, model_version = "PaddleOCR", "3.3.0"
         else:
             model_name = settings.GEMINI_VISION_MODEL
@@ -508,6 +577,16 @@ class MedicationOcrService:
         # OCR must always process the uploaded image; global demo AI settings never
         # substitute fixture output for a user's prescription.
         parsed = extract_full_prescription(image_bytes, mode=settings.OCR_MODE, use_mock=False)
+        logger.info(
+            "ocr_job_extracted job_id=%s mode=%s model=%s fallback=%s reason=%s meds=%d timings_ms=%s",
+            ocr_job_id,
+            settings.OCR_MODE,
+            parsed.model_name,
+            parsed.fallback_triggered,
+            parsed.fallback_reason or "-",
+            len(parsed.medications),
+            parsed.stage_timings_ms or {},
+        )
 
         # Re-acquire row lock after long OCR/VLM call to prevent duplicate OcrJobItems on lease retry
         job = (
