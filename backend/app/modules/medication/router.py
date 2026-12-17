@@ -18,6 +18,7 @@ from app.modules.medication.prescription_schemas import PrescriptionDetail, Pres
 from app.modules.medication.schemas import OcrJobResponse, OcrReviewRequest, OcrReviewResponse, PrescriptionUploadResponse
 from app.modules.medication.service import MAX_UPLOAD_BYTES, MedicationOcrService
 from app.shared.principal import Principal, get_principal
+from app.shared.quota import enforce_ocr_daily_quota
 from app.shared.rate_limit import get_client_ip, limit_ocr_upload
 
 router = APIRouter(tags=["F2/M2 - Số hóa Đơn thuốc & Dược phẩm"])
@@ -105,6 +106,7 @@ def upload_prescription_ocr(
     _: None = Depends(limit_ocr_upload),
 ):
     ocr_service.verify_ocr_consent(principal, db)
+    enforce_ocr_daily_quota(principal, db)
 
     if image_file.size is not None and image_file.size > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Tệp quá lớn, tối đa 10 MiB")

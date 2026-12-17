@@ -47,11 +47,18 @@ def create_ai_assistant_router(
         return principal
 
     def _limit(limiter_name: str):  # noqa: ANN202
-        async def dep(principal: Principal = Depends(ai_user)) -> Principal:
+        async def dep(principal: Principal = Depends(ai_user), db: AsyncSession = Depends(get_db_session)) -> Principal:
             limiter = getattr(container, limiter_name)
             ok, retry = limiter.hit(str(principal.user_id))
             if not ok:
                 raise rate_limited(retry)
+            if container.daily_quota_checker is not None:
+                quota_ok, quota_retry = await container.daily_quota_checker(principal.user_id, db)
+                if not quota_ok:
+                    raise rate_limited(
+                        quota_retry,
+                        "Bạn đã đạt giới hạn lượt hỏi Trợ lý AI trong ngày, vui lòng quay lại vào ngày mai",
+                    )
             return principal
 
         return dep
@@ -93,7 +100,10 @@ def create_ai_assistant_router(
 
         @router.post("/explain/interaction", response_model=ExplainInteractionOut)
         async def explain_interaction(body: ExplainInteractionRequest, db: Db, principal: Principal = explain_limited):
-            return await ExplainService(db, container).explain(principal, body)
+            out = await ExplainService(db, container).explain(principal, body)
+            if container.on_explain_used is not None:
+                container.on_explain_used(principal.user_id)
+            return out
 
     @router.post("/chat/messages/{message_id}/feedback", response_model=FeedbackOut)
     async def feedback(message_id: UUID, body: FeedbackRequest, principal: User, db: Db):

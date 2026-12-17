@@ -46,8 +46,10 @@ def enforce_rate_limit(scope: str, key: str, max_requests: int, window_seconds: 
     cutoff = now - window_seconds
     bucket_key = f"{scope}:{key}"
     with _LOCK:
-        if len(_BUCKETS) > _MAX_BUCKETS:
+        if len(_BUCKETS) >= _MAX_BUCKETS and bucket_key not in _BUCKETS:
             _evict_expired_buckets(cutoff)
+            while len(_BUCKETS) >= _MAX_BUCKETS:
+                _BUCKETS.pop(next(iter(_BUCKETS)))
         bucket = _BUCKETS[bucket_key]
         while bucket and bucket[0] <= cutoff:
             bucket.popleft()
@@ -74,4 +76,20 @@ def limit_ocr_upload(request: Request) -> None:
         "ocr_upload",
         get_client_ip(request),
         settings.OCR_RATE_LIMIT_PER_MINUTE,
+    )
+
+
+def limit_auth_login(request: Request) -> None:
+    enforce_rate_limit(
+        "auth_login",
+        get_client_ip(request),
+        settings.AUTH_LOGIN_RATE_LIMIT_PER_MINUTE,
+    )
+
+
+def limit_auth_register(request: Request) -> None:
+    enforce_rate_limit(
+        "auth_register",
+        get_client_ip(request),
+        settings.AUTH_REGISTER_RATE_LIMIT_PER_MINUTE,
     )

@@ -1284,6 +1284,38 @@ def test_corrupted_jpeg_bytes_rejected_by_upload_endpoint(client, db_session):
     assert res.status_code in (415, 422)
 
 
+def test_cand_rank_prefers_exact_name_with_strength_conflict_over_weaker_match(db_session):
+    from app.modules.medication.service import MedicationOcrService
+    from app.services.ocr.extraction import parse_medication_line
+
+    now = datetime.now(timezone.utc)
+    exact = Drugs(
+        id=uuid4(),
+        brand_name="Paracetamol 500mg",
+        normalized_brand_name="paracetamol 500mg",
+        generic_name="Paracetamol",
+        strength="500mg",
+        created_at=now,
+    )
+    weaker = Drugs(
+        id=uuid4(),
+        brand_name="Paracetamola 250mg",
+        normalized_brand_name="paracetamola 250mg",
+        generic_name="Paracetamola",
+        strength="250mg",
+        created_at=now,
+    )
+    db_session.add_all([exact, weaker])
+    db_session.commit()
+
+    med = parse_medication_line("Paracetamol 250mg - SL: 10 Viên")
+    assert med is not None
+    cid, status_out, candidates = MedicationOcrService._resolve_drug_entity(med, db_session)
+    assert cid is None
+    assert status_out == "AMBIGUOUS"
+    assert candidates[0]["drug_id"] == str(exact.id)
+
+
 
 
 
