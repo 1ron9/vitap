@@ -95,4 +95,46 @@ describe('Code Review Defect Fixes Verification', () => {
     expect(html).toContain('Clopidogrel')
     expect(html).toContain('Omeprazole')
   })
+
+  it('Result renders evidenceSources disclosure and citation toggle when sources array is empty', () => {
+    const html = renderToString(
+      <MemoryRouter initialEntries={['/?role=member']}>
+        <AppProvider>
+          <DataProvider overrideEmail="patient.ddi@vitap.vn">
+            <Result
+              drugs={[
+                { name: 'Warfarin', strength: '5mg' },
+                { name: 'Aspirin', strength: '81mg' },
+              ]}
+              realOcr
+              realPairs={[
+                {
+                  a: 'Warfarin',
+                  b: 'Aspirin',
+                  status: 'INTERACTION_FOUND',
+                  severity: 'major',
+                  text: 'Tăng nguy cơ xuất huyết tiêu hóa.',
+                  sources: [],
+                  evidenceSources: [
+                    {
+                      source_name: 'DDInter 2.0',
+                      version: '2.0',
+                      excerpt: 'Major bleeding risk',
+                    },
+                  ],
+                },
+              ]}
+              onFix={() => {}}
+              onRestart={() => {}}
+              onBack={() => {}}
+              backLabel="Quay lại"
+            />
+          </DataProvider>
+        </AppProvider>
+      </MemoryRouter>
+    )
+
+    expect(html).toContain('DDInter 2.0')
+    expect(html).toContain('Chi tiết chuyên môn')
+  })
 })
