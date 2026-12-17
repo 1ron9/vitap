@@ -1,0 +1,9 @@
+# Nếu sau này bật Cloudflare Proxy phía trước Caddy, cần cấu hình trusted_proxies cho header X-Forwarded-For.
+{$VITAP_API_DOMAIN} {
+    encode gzip
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+    reverse_proxy backend:8000
+}
