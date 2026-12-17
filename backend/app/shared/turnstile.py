@@ -19,10 +19,9 @@ def verify_turnstile_if_enabled(request: Request) -> None:
     from app.modules.auth.router import AuthError
 
     token = (
-        request.headers.get("x-turnstile-token")
-        or request.headers.get("cf-turnstile-response")
-        or ""
-    ).strip()
+        (request.headers.get("x-turnstile-token") or "").strip()
+        or (request.headers.get("cf-turnstile-response") or "").strip()
+    )
     if not token:
         raise AuthError(403, "CAPTCHA_FAILED", "Thiếu xác thực bảo mật Turnstile")
 

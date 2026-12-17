@@ -34,6 +34,7 @@ class AiAssistantContainer:
     chat_limiter: RateLimiter
     explain_limiter: RateLimiter
     daily_quota_checker: Callable[[UUID, AsyncSession], Awaitable[tuple[bool, int]]] | None = None
+    on_explain_used: Callable[[UUID], None] | None = None
 
 
 def build_container(
@@ -49,6 +50,7 @@ def build_container(
     chat_limiter: RateLimiter | None = None,
     explain_limiter: RateLimiter | None = None,
     daily_quota_checker: Callable[[UUID, AsyncSession], Awaitable[tuple[bool, int]]] | None = None,
+    on_explain_used: Callable[[UUID], None] | None = None,
 ) -> AiAssistantContainer:
     """Điểm nối duy nhất với M1/M2. Các tham số tùy chọn cho phép thay thế khi test (fake LLM, embeddings…)."""
     s = settings or get_settings()
@@ -75,4 +77,5 @@ def build_container(
         chat_limiter=chat_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),
         explain_limiter=explain_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),
         daily_quota_checker=daily_quota_checker,
+        on_explain_used=on_explain_used,
     )

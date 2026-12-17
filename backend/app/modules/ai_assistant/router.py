@@ -100,7 +100,10 @@ def create_ai_assistant_router(
 
         @router.post("/explain/interaction", response_model=ExplainInteractionOut)
         async def explain_interaction(body: ExplainInteractionRequest, db: Db, principal: Principal = explain_limited):
-            return await ExplainService(db, container).explain(principal, body)
+            out = await ExplainService(db, container).explain(principal, body)
+            if container.on_explain_used is not None:
+                container.on_explain_used(principal.user_id)
+            return out
 
     @router.post("/chat/messages/{message_id}/feedback", response_model=FeedbackOut)
     async def feedback(message_id: UUID, body: FeedbackRequest, principal: User, db: Db):

@@ -114,6 +114,18 @@ def test_registration_cap_and_invite_code(client, monkeypatch):
         "version": settings.USER_CONSENT_VERSION,
         "scope": "HEALTH_DATA_AND_AI_PROCESSING",
     }
+    # Whitespace-only DEMO_INVITE_CODE must behave as disabled
+    monkeypatch.setattr(settings, "DEMO_INVITE_CODE", "   ")
+    assert client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "inv0@example.com",
+            "password": "Password123!",
+            "full_name": "Inv0",
+            "consent": consent,
+        },
+    ).status_code == 201
+
     monkeypatch.setattr(settings, "DEMO_INVITE_CODE", "VITAP-2026")
     r_no_code = client.post(
         "/api/v1/auth/register",
@@ -138,7 +150,7 @@ def test_registration_cap_and_invite_code(client, monkeypatch):
     )
     assert r_ok.status_code == 201
 
-    monkeypatch.setattr(settings, "MAX_REGISTERED_USERS", 1)
+    monkeypatch.setattr(settings, "MAX_REGISTERED_USERS", 2)
     r_cap = client.post(
         "/api/v1/auth/register",
         headers={"X-Demo-Invite-Code": "VITAP-2026"},
@@ -410,7 +422,11 @@ def test_pv03_expired_guest_prescription_queues_delete_and_removes_file(db_sessi
     from app.workers import runner
     from app.workers.models import BackgroundJob
 
+    from app.integrations.storage import LocalPrivateStorage
+    from app.modules.medication import router as med_router
+
     monkeypatch.setattr(settings, "STORAGE_ROOT", str(tmp_path))
+    monkeypatch.setattr(med_router.ocr_service, "storage", LocalPrivateStorage(str(tmp_path)))
     storage = LocalPrivateStorage(str(tmp_path))
     key = storage.put(b"\xff\xd8\xff\xd9")
     keep_key = storage.put(b"\xff\xd8\xff\xd9")
@@ -530,7 +546,11 @@ def test_vn_midnight_rollover_and_guest_http_ocr_quota(client, tmp_path, monkeyp
     assert seconds_until_vn_midnight(before_midnight_vn) == 1
     assert seconds_until_vn_midnight(after_midnight_vn) == 86400
 
+    from app.integrations.storage import LocalPrivateStorage
+    from app.modules.medication import router as med_router
+
     monkeypatch.setattr(settings, "STORAGE_ROOT", str(tmp_path))
+    monkeypatch.setattr(med_router.ocr_service, "storage", LocalPrivateStorage(str(tmp_path)))
     monkeypatch.setattr(settings, "OCR_RATE_LIMIT_PER_MINUTE", 0)
     monkeypatch.setattr(settings, "DAILY_OCR_QUOTA", 1)
     monkeypatch.setattr(settings, "DAILY_AI_GLOBAL_QUOTA", 0)
@@ -629,6 +649,12 @@ def test_turnstile_additional_failure_modes_and_cf_header(client, monkeypatch):
     verify_turnstile_if_enabled(SimpleNamespace(headers={"x-turnstile-token": "tok"}, client=None))
     assert "remoteip" not in posted[-1]
 
+    # Whitespace-only X-Turnstile-Token must fall back to CF-Turnstile-Response
+    verify_turnstile_if_enabled(
+        SimpleNamespace(headers={"x-turnstile-token": "   ", "cf-turnstile-response": "fallback-tok"}, client=None)
+    )
+    assert posted[-1]["response"] == "fallback-tok"
+
 
 def test_au02_revoke_blocks_m3_http_router_immediately(client, db_session):
     from types import SimpleNamespace
@@ -684,3 +710,64 @@ def test_au02_revoke_blocks_m3_http_router_immediately(client, db_session):
     r_m3 = m3_client.get("/api/v1/ai/chat/sessions")
     assert r_m3.status_code == 403
     assert r_m3.json()["error"]["code"] == "CONSENT_REQUIRED"
+
+
+def test_explain_interaction_usage_metered_in_daily_and_global_quotas(db_session, monkeypatch):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from uuid import uuid4
+    from fastapi.testclient import TestClient
+
+    from app.modules.auth.models import User
+    from app.shared.quota import check_chat_daily_quota_async, record_explain_usage, reset_inmemory_quotas
+    from sandbox.vt4_ai_lab.run_m3_local import DRUG_AMLODIPINE_ID, DRUG_SIMVASTATIN_ID, build_local_app
+
+    class _AsyncSessionShim:
+        def __init__(self, sync_db):
+            self._db = sync_db
+
+        async def scalar(self, stmt):
+            return self._db.scalar(stmt)
+
+    reset_inmemory_quotas()
+    uid = uuid4()
+    other_uid = uuid4()
+    db_session.add_all([
+        User(id=uid, email="expq1@example.com", password_hash="x", role="USER", status="ACTIVE"),
+        User(id=other_uid, email="expq2@example.com", password_hash="x", role="USER", status="ACTIVE"),
+    ])
+    db_session.commit()
+
+    shim = _AsyncSessionShim(db_session)
+    monkeypatch.setattr(settings, "DAILY_CHAT_QUOTA", 1)
+    monkeypatch.setattr(settings, "DAILY_AI_GLOBAL_QUOTA", 1)
+
+    now_vn = datetime(2026, 12, 17, 15, 0, tzinfo=timezone.utc)
+    ok0, _ = asyncio.run(check_chat_daily_quota_async(uid, shim, now=now_vn))
+    assert ok0 is True
+
+    record_explain_usage(uid, now=now_vn)
+    ok_user, retry_user = asyncio.run(check_chat_daily_quota_async(uid, shim, now=now_vn))
+    assert ok_user is False and 1 <= retry_user <= 86400
+
+    # Global quota also blocks another user on the same VN day
+    ok_other, _ = asyncio.run(check_chat_daily_quota_async(other_uid, shim, now=now_vn))
+    assert ok_other is False
+
+    # Next VN day resets the in-memory counter automatically
+    next_vn_day = now_vn + timedelta(hours=3)  # 18:00 UTC == 01:00+07:00 next day
+    ok_next, _ = asyncio.run(check_chat_daily_quota_async(uid, shim, now=next_vn_day))
+    assert ok_next is True
+
+    # End-to-end router wiring increments explain usage after explain_interaction
+    reset_inmemory_quotas()
+    local_app = build_local_app(mode="mock", rate_limit_per_minute=20)
+    recorded = []
+    local_app.state.m3_container.on_explain_used = lambda user_id: recorded.append(user_id)
+    m3_client = TestClient(local_app)
+    r_exp = m3_client.post(
+        "/api/v1/ai/explain/interaction",
+        json={"drug_a_id": str(DRUG_AMLODIPINE_ID), "drug_b_id": str(DRUG_SIMVASTATIN_ID)},
+    )
+    assert r_exp.status_code == 200
+    assert len(recorded) == 1
