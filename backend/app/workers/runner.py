@@ -1,14 +1,15 @@
 """Durable worker. Run with ``python -m app.workers.runner``."""
 import argparse
 import logging
+from datetime import datetime, timezone
 import time
 from uuid import UUID
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from app.core.database import engine, SessionLocal
 from app.core.config import settings
 from app.integrations.storage import LocalPrivateStorage
 from app.modules.auth.router import AuthError
-from app.modules.medication.models import OcrJobs, Prescriptions
+from app.modules.medication.models import OcrJobItems, OcrJobs, PrescriptionItems, Prescriptions
 from app.workers.models import BackgroundJob
 from app.modules.medication.service import MedicationOcrService
 
@@ -64,33 +65,60 @@ def _record_failure(job, retry):
 
 
 def _queue_expired_prescription_files():
-    """Enqueue private-image deletion after prescription draft retention expires."""
+    """PV-03: Purge expired Guest OCR records and enqueue private-image deletion."""
     db = SessionLocal()
     try:
         active_prescriptions = select(OcrJobs.prescription_id).where(
             OcrJobs.status.in_(("PENDING", "PROCESSING"))
         )
+        prescriptions_with_ocr_jobs = select(OcrJobs.prescription_id)
         expired = (
             db.query(Prescriptions)
             .filter(
                 Prescriptions.is_guest.is_(True),
-                Prescriptions.original_file_url.isnot(None),
                 Prescriptions.expires_at.isnot(None),
                 Prescriptions.expires_at <= text("now()"),
                 ~Prescriptions.id.in_(active_prescriptions),
+                or_(
+                    Prescriptions.original_file_url.isnot(None),
+                    Prescriptions.status != "DELETED",
+                    Prescriptions.id.in_(prescriptions_with_ocr_jobs),
+                ),
             )
             .order_by(Prescriptions.expires_at, Prescriptions.id)
             .with_for_update(skip_locked=True)
             .limit(50)
             .all()
         )
+        now = datetime.now(timezone.utc)
         for prescription in expired:
-            db.add(BackgroundJob(
-                kind="DELETE_FILE",
-                payload={"storage_key": prescription.original_file_url},
-                status="PENDING",
-            ))
-            prescription.original_file_url = None
+            if prescription.original_file_url:
+                db.add(BackgroundJob(
+                    kind="DELETE_FILE",
+                    payload={"storage_key": prescription.original_file_url},
+                    status="PENDING",
+                ))
+                prescription.original_file_url = None
+
+            # FK-safe purge order: prescription_items -> ocr_job_items -> ocr_jobs
+            db.query(PrescriptionItems).filter(
+                PrescriptionItems.prescription_id == prescription.id
+            ).delete(synchronize_session=False)
+
+            ocr_job_ids = select(OcrJobs.id).where(OcrJobs.prescription_id == prescription.id)
+            db.query(OcrJobItems).filter(
+                OcrJobItems.ocr_job_id.in_(ocr_job_ids)
+            ).delete(synchronize_session=False)
+
+            db.query(OcrJobs).filter(
+                OcrJobs.prescription_id == prescription.id
+            ).delete(synchronize_session=False)
+
+            prescription.raw_ocr_text = None
+            prescription.prescriber_name = None
+            prescription.healthcare_facility = None
+            prescription.status = "DELETED"
+            prescription.updated_at = now
         if expired:
             db.commit()
     except Exception:
