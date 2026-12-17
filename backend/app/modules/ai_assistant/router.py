@@ -47,11 +47,18 @@ def create_ai_assistant_router(
         return principal
 
     def _limit(limiter_name: str):  # noqa: ANN202
-        async def dep(principal: Principal = Depends(ai_user)) -> Principal:
+        async def dep(principal: Principal = Depends(ai_user), db: AsyncSession = Depends(get_db_session)) -> Principal:
             limiter = getattr(container, limiter_name)
             ok, retry = limiter.hit(str(principal.user_id))
             if not ok:
                 raise rate_limited(retry)
+            if container.daily_quota_checker is not None:
+                quota_ok, quota_retry = await container.daily_quota_checker(principal.user_id, db)
+                if not quota_ok:
+                    raise rate_limited(
+                        quota_retry,
+                        "Bạn đã đạt giới hạn lượt hỏi Trợ lý AI trong ngày, vui lòng quay lại vào ngày mai",
+                    )
             return principal
 
         return dep

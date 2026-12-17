@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Awaitable, Callable
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .config import AiAssistantSettings, get_settings
 from .integration import DrugDirectory, DrugEntityResolver, HealthContextProvider, InteractionChecker
@@ -29,6 +33,7 @@ class AiAssistantContainer:
     interactions: InteractionSupport | None
     chat_limiter: RateLimiter
     explain_limiter: RateLimiter
+    daily_quota_checker: Callable[[UUID, AsyncSession], Awaitable[tuple[bool, int]]] | None = None
 
 
 def build_container(
@@ -43,6 +48,7 @@ def build_container(
     engine: LcelGenerationEngine | None = None,
     chat_limiter: RateLimiter | None = None,
     explain_limiter: RateLimiter | None = None,
+    daily_quota_checker: Callable[[UUID, AsyncSession], Awaitable[tuple[bool, int]]] | None = None,
 ) -> AiAssistantContainer:
     """Điểm nối duy nhất với M1/M2. Các tham số tùy chọn cho phép thay thế khi test (fake LLM, embeddings…)."""
     s = settings or get_settings()
@@ -68,4 +74,5 @@ def build_container(
         interactions=interactions,
         chat_limiter=chat_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),
         explain_limiter=explain_limiter or SlidingWindowRateLimiter(s.rate_limit_per_minute),
+        daily_quota_checker=daily_quota_checker,
     )

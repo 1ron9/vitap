@@ -19,6 +19,7 @@ from app.modules.ai_assistant.router import create_ai_assistant_router
 from app.modules.medication.router import router as medication_router
 from app.core.config import settings
 from app.shared.errors import install_error_handlers
+from app.shared.quota import check_chat_daily_quota_async
 from app.modules.health.router import router as health_router
 
 app = FastAPI(
@@ -50,6 +51,7 @@ app.include_router(create_ai_assistant_router(
         interaction_checker=InteractionCheckerAdapter(),
         drug_resolver=DrugEntityResolverAdapter(),
         drug_directory=DrugDirectoryAdapter(),
+        daily_quota_checker=check_chat_daily_quota_async,
     ),
 ))
 

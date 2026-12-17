@@ -51,11 +51,11 @@ def invalid_message_role() -> AppError:
     return AppError(409, "INVALID_MESSAGE_ROLE", "Chỉ có thể đánh giá tin nhắn của Trợ lý AI")
 
 
-def rate_limited(retry_after: int) -> AppError:
+def rate_limited(retry_after: int, message: str | None = None) -> AppError:
     return AppError(
         429,
         "RATE_LIMITED",
-        "Bạn gửi quá nhiều yêu cầu, vui lòng thử lại sau ít phút",
+        message or "Bạn gửi quá nhiều yêu cầu, vui lòng thử lại sau ít phút",
         headers={"Retry-After": str(max(1, retry_after))},
     )
 
