@@ -41,7 +41,7 @@ docker compose --profile full up -d --build --wait
 ```
 
 - `backend-init` tự động chờ DB healthy, chạy `alembic upgrade head`, nạp fixture M2 (`seed_dev`) và fixture M3 (`seed_m3_fixture`) trước khi `backend` và `worker` khởi động.
-- Nếu muốn bật thêm **Ollama** (`nomic-embed-text-v2-moe`) để chạy RAG live tại local, thêm `--profile live-ai` và đặt `USE_MOCK_AI=false`, `OLLAMA_BASE_URL=http://ollama:11434`, `GEMINI_API_KEY` trong `.env`.
+- Nếu muốn bật thêm **Ollama** (`nomic-embed-text-v2-moe`) để chạy RAG live tại local, thêm `--profile live-ai`, đặt `USE_MOCK_AI=false`, `OLLAMA_BASE_URL=http://ollama:11434`, `GEMINI_API_KEY` trong `.env`, và tải model nhúng ở lần khởi chạy đầu tiên bằng `docker compose exec ollama ollama pull nomic-embed-text-v2-moe`.
 - Với DB có sẵn, đọc [hướng dẫn migration](docs/development.md#database-và-migration) trước khi nâng cấp; xem thêm [hướng dẫn OCR thật](docs/development.md#ocr-thật).
 
 ### 2. Chế độ phát triển Frontend hot-reload (tuỳ chọn)

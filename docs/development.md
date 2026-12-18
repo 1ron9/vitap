@@ -88,7 +88,7 @@ Worker enqueues xóa ảnh đơn hết hạn; cần giữ worker hoạt động 
 
 ```env
 USE_MOCK_AI=true
-OCR_MODE=printed
+OCR_MODE=hybrid
 OCR_PADDLE_DEVICE=cpu
 ```
 

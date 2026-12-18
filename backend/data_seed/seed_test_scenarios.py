@@ -105,13 +105,13 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
         if ing_clopidogrel_id < ing_omeprazole_id
         else (ing_omeprazole_id, ing_clopidogrel_id)
     )
+    ddi_id = deterministic_uuid("ddi.clopidogrel.omeprazole")
     existing_ddi = (
         db.query(DrugInteractions)
         .filter_by(ingredient_a_id=a_id, ingredient_b_id=b_id)
         .first()
     )
     if not existing_ddi:
-        ddi_id = deterministic_uuid("ddi.clopidogrel.omeprazole")
         db.add(
             DrugInteractions(
                 id=ddi_id,
@@ -122,10 +122,13 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 mechanism="Inhibition of CYP2C19 bioactivation",
                 recommendation="Tránh dùng đồng thời. Cân nhắc thay thế Omeprazole bằng Pantoprazole nếu cần giảm tiết acid dạ dày.",
                 evidence_level="HIGH",
+                evidence_locator="fixture:clopidogrel-omeprazole",
                 source_id=source_id,
                 created_at=now_utc,
             )
         )
+    elif existing_ddi.id == ddi_id and not (existing_ddi.evidence_locator or "").strip():
+        existing_ddi.evidence_locator = "fixture:clopidogrel-omeprazole"
     db.flush()
 
     # Drugs catalog
@@ -340,7 +343,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống sau bữa ăn sáng và tối",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
@@ -357,7 +360,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống vào buổi sáng sau ăn",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
@@ -454,7 +457,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống sau bữa ăn sáng",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
@@ -471,7 +474,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống trước bữa ăn sáng 30 phút",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
