@@ -22,13 +22,14 @@ TTL 15 phút, refresh 7 ngày, Guest 24 giờ theo settings.
 ## Database và migration
 
 Khi chạy Compose, service `backend-init` chờ PostgreSQL healthy, chạy
-`alembic upgrade head` rồi nạp fixture M3. Backend và worker chờ `backend-init`
-hoàn tất. Xem lỗi khởi tạo bằng `docker compose logs backend-init`.
+`alembic upgrade head`, nạp fixture mẫu M2 (`seed_dev`) rồi nạp fixture M3 (`seed_m3_fixture`).
+Backend và worker chờ `backend-init` hoàn tất. Xem lỗi khởi tạo bằng `docker compose logs backend-init`.
 
 ```bash
 docker compose exec backend alembic current
 docker compose exec backend alembic upgrade head
 docker compose exec backend python -m data_seed.seed_dev
+docker compose exec backend python -m data_seed.seed_test_scenarios
 ```
 
 Alembic quản lý schema; seed chỉ nạp dữ liệu. seed_dev nạp fixture tổng hợp idempotent,
@@ -67,10 +68,10 @@ chung cấu hình kết nối PostgreSQL cho Auth, M1/M2 và AsyncSession M3.
 
 ## Worker và dữ liệu
 
-Bật worker tùy chọn sau migration:
+Worker chạy mặc định cùng `docker compose up -d --build` (không còn cần `--profile worker`):
 
 ```bash
-docker compose --profile worker up -d worker
+docker compose up -d worker
 docker compose logs -f worker
 ```
 
@@ -87,25 +88,20 @@ Worker enqueues xóa ảnh đơn hết hạn; cần giữ worker hoạt động 
 
 ```env
 USE_MOCK_AI=true
-OCR_MODE=printed
+OCR_MODE=hybrid
 OCR_PADDLE_DEVICE=cpu
 ```
 
-Khởi động worker sau khi migration:
+Khởi động lại worker sau khi thay đổi cấu hình:
 
 ```bash
-docker compose --profile worker up --build -d
+docker compose up --build -d worker
 docker compose logs -f worker
 ```
 
-Worker image cài PaddlePaddle 3.2.0 và PaddleOCR 3.3.0; image API không mang dependency
-nặng này. Lần inference đầu tải model Paddle vào cache worker. `OCR_PADDLE_DEVICE=gpu:0`
-cần image Paddle GPU khớp driver; Dockerfile.worker mặc định cài CPU. Để chạy Paddle,
-sau khi migration bật worker:
-
-```bash
-docker compose --profile worker up --build -d worker
-```
+Worker image cài PaddlePaddle và PaddleOCR/VietOCR; image API không mang dependency
+nặng này. Lần inference đầu tải model vào cache worker (`paddlex_cache`, `vietocr_cache`).
+`OCR_PADDLE_DEVICE=gpu:0` cần image Paddle GPU khớp driver; `Dockerfile.worker` mặc định cài CPU.
 
 Lỗi engine sẽ retry rồi đánh job FAILED, không trả mock thành kết quả thật. POST trả job
 PENDING; GET `/api/v1/ocr-jobs/{job_id}` dùng để poll trạng thái/kết quả. Chỉ xử lý ảnh

@@ -72,38 +72,46 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
         db.add(source)
         db.flush()
 
-    # Ingredients with canonical UUID ordering for DDI rule (id_a < id_b)
-    # Generate ordered UUIDs: ing_a < ing_b
-    ing_clopidogrel_id = UUID("10000000-0000-4000-8000-000000000001")
-    ing_omeprazole_id   = UUID("10000000-0000-4000-8000-000000000002")
-    ing_metformin_id    = UUID("10000000-0000-4000-8000-000000000003")
-    ing_amlodipine_id   = UUID("10000000-0000-4000-8000-000000000004")
-    ing_penicillin_id   = UUID("10000000-0000-4000-8000-000000000005")
-
-    ingredients_data = [
-        (ing_clopidogrel_id, "Clopidogrel", "clopidogrel", "B01AC04"),
-        (ing_omeprazole_id, "Omeprazole", "omeprazole", "A02BC01"),
-        (ing_metformin_id, "Metformin", "metformin", "A10BA02"),
-        (ing_amlodipine_id, "Amlodipine", "amlodipine", "C08CA01"),
-        (ing_penicillin_id, "Penicillin V", "penicillin", "J01CE02"),
+    # Ingredients: reuse existing rows by normalized_name (e.g. after import_m2_v1)
+    # and use dedicated deterministic UUIDs so they never collide with seed_dev fixtures.
+    ingredients_spec = [
+        ("Clopidogrel", "clopidogrel", "B01AC04"),
+        ("Omeprazole", "omeprazole", "A02BC01"),
+        ("Metformin", "metformin", "A10BA02"),
+        ("Amlodipine", "amlodipine", "C08CA01"),
+        ("Penicillin V", "penicillin", "J01CE02"),
     ]
 
-    for i_id, name, norm, atc in ingredients_data:
-        existing = db.get(Ingredients, i_id)
-        if not existing:
-            db.add(Ingredients(id=i_id, name=name, normalized_name=norm, atc_code=atc, created_at=now_utc))
+    resolved_ingredients: dict[str, UUID] = {}
+    for name, norm, atc in ingredients_spec:
+        existing = db.query(Ingredients).filter_by(normalized_name=norm).first()
+        if existing:
+            resolved_ingredients[norm] = existing.id
+        else:
+            ing_id = deterministic_uuid(f"ingredient.{norm}")
+            db.add(Ingredients(id=ing_id, name=name, normalized_name=norm, atc_code=atc, created_at=now_utc))
+            resolved_ingredients[norm] = ing_id
     db.flush()
 
-    # Canonical Drug-Drug Interaction: Clopidogrel + Omeprazole
+    ing_clopidogrel_id = resolved_ingredients["clopidogrel"]
+    ing_omeprazole_id = resolved_ingredients["omeprazole"]
+    ing_metformin_id = resolved_ingredients["metformin"]
+    ing_amlodipine_id = resolved_ingredients["amlodipine"]
+    ing_penicillin_id = resolved_ingredients["penicillin"]
+
+    # Canonical Drug-Drug Interaction: Clopidogrel + Omeprazole (id_a < id_b)
+    a_id, b_id = (
+        (ing_clopidogrel_id, ing_omeprazole_id)
+        if ing_clopidogrel_id < ing_omeprazole_id
+        else (ing_omeprazole_id, ing_clopidogrel_id)
+    )
     ddi_id = deterministic_uuid("ddi.clopidogrel.omeprazole")
-    existing_ddi = db.get(DrugInteractions, ddi_id)
+    existing_ddi = (
+        db.query(DrugInteractions)
+        .filter_by(ingredient_a_id=a_id, ingredient_b_id=b_id)
+        .first()
+    )
     if not existing_ddi:
-        # Check canonical ordering: ing_clopidogrel_id < ing_omeprazole_id
-        a_id, b_id = (
-            (ing_clopidogrel_id, ing_omeprazole_id)
-            if ing_clopidogrel_id < ing_omeprazole_id
-            else (ing_omeprazole_id, ing_clopidogrel_id)
-        )
         db.add(
             DrugInteractions(
                 id=ddi_id,
@@ -114,10 +122,13 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 mechanism="Inhibition of CYP2C19 bioactivation",
                 recommendation="Tránh dùng đồng thời. Cân nhắc thay thế Omeprazole bằng Pantoprazole nếu cần giảm tiết acid dạ dày.",
                 evidence_level="HIGH",
+                evidence_locator="fixture:clopidogrel-omeprazole",
                 source_id=source_id,
                 created_at=now_utc,
             )
         )
+    elif existing_ddi.id == ddi_id and not (existing_ddi.evidence_locator or "").strip():
+        existing_ddi.evidence_locator = "fixture:clopidogrel-omeprazole"
     db.flush()
 
     # Drugs catalog
@@ -332,7 +343,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống sau bữa ăn sáng và tối",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
@@ -349,7 +360,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống vào buổi sáng sau ăn",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
@@ -446,7 +457,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống sau bữa ăn sáng",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
@@ -463,7 +474,7 @@ def seed_test_scenarios(db: Session) -> dict[str, str]:
                 duration_days=30,
                 instructions="Uống trước bữa ăn sáng 30 phút",
                 resolution_status="MATCHED",
-                verification_status="VERIFIED",
+                verification_status="VERIFIED_BY_USER",
                 source_type="MANUAL_ENTRY",
                 created_at=now_utc,
                 updated_at=now_utc,
