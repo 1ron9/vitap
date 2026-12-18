@@ -2,7 +2,6 @@
 import argparse
 from datetime import datetime, timezone
 import logging
-from datetime import datetime, timezone
 import time
 from uuid import UUID
 from sqlalchemy import or_, select, text
@@ -69,6 +68,7 @@ def _queue_expired_prescription_files():
     """PV-03: Purge expired Guest OCR records and enqueue private-image deletion."""
     db = SessionLocal()
     try:
+        now = datetime.now(timezone.utc)
         active_prescriptions = select(OcrJobs.prescription_id).where(
             OcrJobs.status.in_(("PENDING", "PROCESSING"))
         )
@@ -78,7 +78,7 @@ def _queue_expired_prescription_files():
             .filter(
                 Prescriptions.is_guest.is_(True),
                 Prescriptions.expires_at.isnot(None),
-                Prescriptions.expires_at <= datetime.now(timezone.utc),
+                Prescriptions.expires_at <= now,
                 ~Prescriptions.id.in_(active_prescriptions),
                 or_(
                     Prescriptions.original_file_url.isnot(None),
@@ -91,7 +91,6 @@ def _queue_expired_prescription_files():
             .limit(50)
             .all()
         )
-        now = datetime.now(timezone.utc)
         for prescription in expired:
             if prescription.original_file_url:
                 db.add(BackgroundJob(
@@ -118,6 +117,7 @@ def _queue_expired_prescription_files():
             prescription.raw_ocr_text = None
             prescription.prescriber_name = None
             prescription.healthcare_facility = None
+            prescription.prescription_date = None
             prescription.status = "DELETED"
             prescription.updated_at = now
         if expired:
