@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token, create_opaque_token, get_password_hash, hash_token, verify_password
-from app.shared.rate_limit import limit_guest_session
+from app.shared.quota import enforce_registration_guards
+from app.shared.rate_limit import get_client_ip, limit_auth_login, limit_auth_register, limit_guest_session
+from app.shared.turnstile import verify_turnstile_if_enabled
 from app.models.user_models import (
     GuestSession, GuestSessionCreated, GuestSessionRequest, LoginRequest,
     RefreshRequest, RefreshSession, RegisterRequest, TokenPair, User,
@@ -99,17 +101,24 @@ def _issue_pair(user: User, db: Session) -> TokenPair:
 
 
 @router.post("/register", status_code=201, response_model=UserIdentity)
-def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+def register(
+    payload: RegisterRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    _: None = Depends(limit_auth_register),
+    __: None = Depends(verify_turnstile_if_enabled),
+):
     consent = payload.consent
     if not consent.is_accepted or consent.version != settings.USER_CONSENT_VERSION or consent.scope != "HEALTH_DATA_AND_AI_PROCESSING":
         raise AuthError(403, "CONSENT_REQUIRED", "Cần đồng ý phiên bản consent hiện hành")
+    enforce_registration_guards(request, db)
     user = User(id=uuid4(), email=payload.email, password_hash=get_password_hash(payload.password), role="USER", status="ACTIVE", created_at=utc_now())
     db.add(user)
     db.add(UserProfile(id=uuid4(), user_id=user.id, full_name=payload.full_name, created_at=utc_now()))
     from app.modules.health.models import UserHealthSettings
     db.add(UserHealthSettings(user_id=user.id, created_at=utc_now()))
     db.add(UserConsent(id=uuid4(), user_id=user.id, consent_version=consent.version, scope=consent.scope,
-                       is_accepted=True, ip_address=request.client.host if request.client else None, consented_at=utc_now()))
+                       is_accepted=True, ip_address=get_client_ip(request), consented_at=utc_now()))
     try:
         db.commit()
     except IntegrityError:
@@ -120,7 +129,12 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 
 @router.post("/login", response_model=TokenPair)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(
+    payload: LoginRequest,
+    db: Session = Depends(get_db),
+    _: None = Depends(limit_auth_login),
+    __: None = Depends(verify_turnstile_if_enabled),
+):
     email = payload.email.strip().lower()
     user = db.query(User).filter_by(email=email).first()
     if user is None or not verify_password(payload.password, user.password_hash):
@@ -131,7 +145,11 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/refresh", response_model=TokenPair)
-def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
+def refresh(
+    payload: RefreshRequest,
+    db: Session = Depends(get_db),
+    _: None = Depends(limit_auth_login),
+):
     token_hash = hash_token(payload.refresh_token)
     old = db.query(RefreshSession).filter_by(token_hash=token_hash).first()
     if old is None or old.revoked_at is not None or _aware(old.expires_at) <= utc_now():
@@ -163,6 +181,19 @@ def me(user: User = Depends(require_user)):
     return user
 
 
+@router.post("/consent/revoke", status_code=204)
+def revoke_consent(user: User = Depends(require_user), db: Session = Depends(get_db)):
+    """Revoke active health/AI processing consent for the authenticated user (idempotent)."""
+    now = utc_now()
+    db.query(UserConsent).filter(
+        UserConsent.user_id == user.id,
+        UserConsent.scope == "HEALTH_DATA_AND_AI_PROCESSING",
+        UserConsent.revoked_at.is_(None),
+    ).update({UserConsent.revoked_at: now}, synchronize_session=False)
+    db.commit()
+    return Response(status_code=204)
+
+
 @guest_router.post(
     "/guest-sessions",
     status_code=201,
@@ -173,6 +204,7 @@ def create_guest_session(
     payload: GuestSessionRequest,
     db: Session = Depends(get_db),
     _: None = Depends(limit_guest_session),
+    __: None = Depends(verify_turnstile_if_enabled),
 ):
     if not payload.consent_accepted or payload.consent_version != settings.GUEST_CONSENT_VERSION:
         raise AuthError(403, "CONSENT_REQUIRED", "Cần đồng ý phiên bản consent Guest hiện hành")

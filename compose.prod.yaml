@@ -1,0 +1,69 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    mem_limit: 1g
+    logging: *default-logging
+
+  backend:
+    mem_limit: 1g
+    logging: *default-logging
+    command:
+      [
+        "uvicorn",
+        "app.main:app",
+        "--host",
+        "0.0.0.0",
+        "--port",
+        "8000",
+        "--workers",
+        "1",
+        "--proxy-headers",
+        "--forwarded-allow-ips=*",
+      ]
+    environment:
+      TRUST_PROXY_HEADERS: "true"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://ollama:11434}"
+
+  worker:
+    mem_limit: 3g
+    logging: *default-logging
+    environment:
+      # Ép cứng 2 luồng cho Azure VM Standard_B2s_v2 (2 vCPU) bất kể .env local.
+      OCR_CPU_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+
+  ollama:
+    mem_limit: 2g
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 256m
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      VITAP_API_DOMAIN: ${VITAP_API_DOMAIN:?Set VITAP_API_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  caddy_data:
+  caddy_config:

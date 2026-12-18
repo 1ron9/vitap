@@ -1,5 +1,6 @@
 """Durable worker. Run with ``python -m app.workers.runner``."""
 import argparse
+from datetime import datetime, timezone
 import logging
 from datetime import datetime, timezone
 import time
@@ -77,7 +78,7 @@ def _queue_expired_prescription_files():
             .filter(
                 Prescriptions.is_guest.is_(True),
                 Prescriptions.expires_at.isnot(None),
-                Prescriptions.expires_at <= text("now()"),
+                Prescriptions.expires_at <= datetime.now(timezone.utc),
                 ~Prescriptions.id.in_(active_prescriptions),
                 or_(
                     Prescriptions.original_file_url.isnot(None),

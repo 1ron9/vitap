@@ -15,6 +15,7 @@ x-database-environment: &database-environment
 services:
   db:
     image: pgvector/pgvector:0.8.1-pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-vitap}
       POSTGRES_USER: ${POSTGRES_USER:-vitap}
@@ -34,16 +35,20 @@ services:
   backend-init:
     build: *backend-build
     environment: *database-environment
-    command: ["sh", "-ec", "alembic upgrade head && python -m data_seed.seed_m3_fixture"]
+    # Seed dữ liệu mẫu M2 (idempotent) + fixture M3; khi có dữ liệu nguồn đầy đủ chạy thêm `python -m data_seed.import_m2_v1`.
+    command: ["sh", "-ec", "alembic upgrade head && python -m data_seed.seed_dev && python -m data_seed.seed_m3_fixture"]
     depends_on:
       db:
         condition: service_healthy
 
   backend:
     build: *backend-build
+    restart: unless-stopped
     environment:
       <<: *database-environment
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://127.0.0.1:5173"]}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
       USE_MOCK_AI: ${USE_MOCK_AI:-true}
       OCR_MODE: ${OCR_MODE:-hybrid}
       OCR_LANG: ${OCR_LANG:-vi}
@@ -59,12 +64,24 @@ services:
       OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-30}
       OCR_RATE_LIMIT_PER_MINUTE: ${OCR_RATE_LIMIT_PER_MINUTE:-10}
       GUEST_SESSION_RATE_LIMIT_PER_MINUTE: ${GUEST_SESSION_RATE_LIMIT_PER_MINUTE:-10}
+      AUTH_LOGIN_RATE_LIMIT_PER_MINUTE: ${AUTH_LOGIN_RATE_LIMIT_PER_MINUTE:-10}
+      AUTH_REGISTER_RATE_LIMIT_PER_MINUTE: ${AUTH_REGISTER_RATE_LIMIT_PER_MINUTE:-5}
+      MAX_REGISTERED_USERS: ${MAX_REGISTERED_USERS:-0}
+      DAILY_CHAT_QUOTA: ${DAILY_CHAT_QUOTA:-0}
+      DAILY_OCR_QUOTA: ${DAILY_OCR_QUOTA:-0}
+      DAILY_AI_GLOBAL_QUOTA: ${DAILY_AI_GLOBAL_QUOTA:-0}
+      DEMO_INVITE_CODE: ${DEMO_INVITE_CODE:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.8-flash}
+      GEMINI_API_KEY_FALL_BACK: ${GEMINI_API_KEY_FALL_BACK:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      FALLBACK_LLM_API_KEY: ${FALLBACK_LLM_API_KEY:-}
+      FALLBACK_LLM_BASE_URL: ${FALLBACK_LLM_BASE_URL:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-2.5-flash}
+      GEMINI_VISION_FALLBACK_MODELS: ${GEMINI_VISION_FALLBACK_MODELS:-gemini-2.5-flash-lite,gemini-flash-lite-latest,gemini-flash-latest}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       RERANKER_URL: ${RERANKER_URL:-}
-      KAGGLE_MEDGEMMA_NGROK_URL: ${KAGGLE_MEDGEMMA_NGROK_URL:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-nomic-embed-text-v2-moe}
     volumes:
       - private_storage:/app/storage
@@ -81,7 +98,6 @@ services:
       start_period: 15s
 
   worker:
-    profiles: [worker]
     restart: unless-stopped
     build:
       context: .
@@ -103,16 +119,23 @@ services:
       MKL_NUM_THREADS: ${OCR_CPU_THREADS:-4}
       OCR_ENABLE_VLM_FALLBACK: ${OCR_ENABLE_VLM_FALLBACK:-true}
       OCR_ENABLE_TEXT_LLM_FALLBACK: ${OCR_ENABLE_TEXT_LLM_FALLBACK:-true}
+      OCR_TEXT_LLM_MIN_OCR_CONFIDENCE: ${OCR_TEXT_LLM_MIN_OCR_CONFIDENCE:-0.75}
+      OCR_TEXT_LLM_MIN_RAW_CHARS: ${OCR_TEXT_LLM_MIN_RAW_CHARS:-30}
+      OCR_FALLBACK_MIN_CONFIDENCE: ${OCR_FALLBACK_MIN_CONFIDENCE:-0.65}
       OCR_VLM_MAX_CALLS_PER_MINUTE: ${OCR_VLM_MAX_CALLS_PER_MINUTE:-10}
       OCR_VLM_DAILY_QUOTA: ${OCR_VLM_DAILY_QUOTA:-200}
       OCR_WARMUP_ON_START: ${OCR_WARMUP_ON_START:-true}
       DISABLE_MODEL_SOURCE_CHECK: ${DISABLE_MODEL_SOURCE_CHECK:-True}
       OCR_LOCAL_TIMEOUT_SECONDS: ${OCR_LOCAL_TIMEOUT_SECONDS:-25}
       OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-30}
-      OCR_RATE_LIMIT_PER_MINUTE: ${OCR_RATE_LIMIT_PER_MINUTE:-10}
-      GUEST_SESSION_RATE_LIMIT_PER_MINUTE: ${GUEST_SESSION_RATE_LIMIT_PER_MINUTE:-10}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.8-flash}
+      GEMINI_API_KEY_FALL_BACK: ${GEMINI_API_KEY_FALL_BACK:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      FALLBACK_LLM_API_KEY: ${FALLBACK_LLM_API_KEY:-}
+      FALLBACK_LLM_BASE_URL: ${FALLBACK_LLM_BASE_URL:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-2.5-flash}
+      GEMINI_VISION_FALLBACK_MODELS: ${GEMINI_VISION_FALLBACK_MODELS:-gemini-2.5-flash-lite,gemini-flash-lite-latest,gemini-flash-latest}
     volumes:
       - private_storage:/app/storage
       - paddlex_cache:/home/appuser/.paddlex
@@ -121,8 +144,30 @@ services:
       backend-init:
         condition: service_completed_successfully
 
+  frontend:
+    profiles: [full]
+    restart: unless-stopped
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    volumes:
+      - ./docker/nginx/frontend.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  ollama:
+    profiles: [live-ai]
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+
 volumes:
   private_storage:
   postgres_data:
   paddlex_cache:
   vietocr_cache:
+  ollama_data:
