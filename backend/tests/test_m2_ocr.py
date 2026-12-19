@@ -1283,6 +1283,9 @@ def test_corrupted_jpeg_bytes_rejected_by_upload_endpoint(client, db_session):
     )
     assert res.status_code in (415, 422)
 
+# ==============================================================================
+# Group 8 (PV-03): Guest OCR TTL 24h cleanup (ocr_jobs, ocr_job_items, files)
+# ==============================================================================
 
 def test_cand_rank_prefers_exact_name_with_strength_conflict_over_weaker_match(db_session):
     from app.modules.medication.service import MedicationOcrService
@@ -1317,6 +1320,191 @@ def test_cand_rank_prefers_exact_name_with_strength_conflict_over_weaker_match(d
 
 
 
+def test_pv03_guest_ttl_24h_purges_ocr_jobs_items_and_private_image_file(
+    client, db_session, tmp_path, monkeypatch
+):
+    from app.integrations.storage import LocalPrivateStorage
+    from app.modules.medication import router as med_router
+    from app.modules.medication.models import OcrJobItems, OcrJobs, PrescriptionItems
+    from app.workers import runner
+
+    storage = LocalPrivateStorage(str(tmp_path))
+    monkeypatch.setattr(med_router.ocr_service, "storage", storage)
+
+    guest_token = create_test_guest(client)
+    up = client.post(
+        "/api/v1/prescriptions/ocr",
+        headers={"X-Guest-Token": guest_token},
+        files={"image_file": ("guest_rx.jpg", make_dummy_jpeg(), "image/jpeg")},
+    )
+    assert up.status_code == 202
+    payload = up.json()
+    rx_id = UUID(payload["prescription_id"])
+    job_id = UUID(payload["job_id"])
+    assert payload["expires_at"] is not None
+
+    rx = db_session.get(Prescriptions, rx_id)
+    job = db_session.get(OcrJobs, job_id)
+    storage_key = rx.original_file_url
+    assert storage_key is not None
+    assert storage.path(storage_key).exists()
+
+    # Simulate completed OCR extraction + reviewed prescription item referencing ocr_job_items
+    job.status = "COMPLETED"
+    rx.status = "PENDING_REVIEW"
+    rx.raw_ocr_text = "1. Paracetamol 500mg - 10 vien"
+    rx.prescriber_name = "BS. Nguyen Van A"
+    rx.healthcare_facility = "BV Da Khoa"
+    ocr_item = OcrJobItems(
+        id=uuid4(),
+        ocr_job_id=job.id,
+        item_order=1,
+        extracted_name="Paracetamol",
+        extracted_strength="500mg",
+        resolution_status="UNRESOLVED_DRUG",
+    )
+    db_session.add(ocr_item)
+    db_session.flush()
+    rx_item = PrescriptionItems(
+        id=uuid4(),
+        prescription_id=rx.id,
+        source_ocr_item_id=ocr_item.id,
+        extracted_name="Paracetamol",
+        extracted_strength="500mg",
+        resolution_status="UNRESOLVED_DRUG",
+        verification_status="VERIFIED_BY_USER",
+    )
+    db_session.add(rx_item)
+    # Advance past 24h TTL
+    rx.expires_at = datetime.now(timezone.utc) - timedelta(hours=25)
+    db_session.commit()
+
+    monkeypatch.setattr(runner, "SessionLocal", lambda: Session(bind=db_session.get_bind()))
+    runner._queue_expired_prescription_files()
+
+    # Execute queued DELETE_FILE background job against LocalPrivateStorage
+    delete_jobs = db_session.query(BackgroundJob).filter_by(kind="DELETE_FILE").all()
+    assert len(delete_jobs) == 1
+    assert delete_jobs[0].payload == {"storage_key": storage_key}
+    storage.delete(delete_jobs[0].payload["storage_key"])
+
+    db_session.expire_all()
+    assert not storage.path(storage_key).exists()
+    assert db_session.get(OcrJobs, job_id) is None
+    assert db_session.query(OcrJobItems).filter_by(ocr_job_id=job_id).count() == 0
+    assert db_session.query(PrescriptionItems).filter_by(prescription_id=rx_id).count() == 0
+
+    purged_rx = db_session.get(Prescriptions, rx_id)
+    assert purged_rx.original_file_url is None
+    assert purged_rx.raw_ocr_text is None
+    assert purged_rx.prescriber_name is None
+    assert purged_rx.healthcare_facility is None
+    assert purged_rx.status == "DELETED"
+
+    # API access is denied (404) after purge
+    assert client.get(f"/api/v1/ocr-jobs/{job_id}", headers={"X-Guest-Token": guest_token}).status_code == 404
+    assert client.get(f"/api/v1/prescriptions/{rx_id}", headers={"X-Guest-Token": guest_token}).status_code == 404
+
+    # Idempotency: second sweep must not enqueue duplicate DELETE_FILE jobs
+    runner._queue_expired_prescription_files()
+    assert db_session.query(BackgroundJob).filter_by(kind="DELETE_FILE").count() == 1
 
 
+def test_pv03_expired_failed_guest_ocr_job_without_image_still_purged(db_session, monkeypatch):
+    from app.modules.medication.models import OcrJobItems, OcrJobs
+    from app.workers import runner
+
+    rx = Prescriptions(
+        id=uuid4(),
+        is_guest=True,
+        original_file_url=None,
+        status="FAILED",
+        raw_ocr_text="partial text",
+        expires_at=datetime.now(timezone.utc) - timedelta(hours=26),
+    )
+    db_session.add(rx)
+    db_session.flush()
+    job = OcrJobs(
+        id=uuid4(),
+        prescription_id=rx.id,
+        status="FAILED",
+        error_message="GUEST_SESSION_EXPIRED",
+    )
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        OcrJobItems(
+            id=uuid4(),
+            ocr_job_id=job.id,
+            item_order=1,
+            extracted_name="Stale item",
+        )
+    )
+    job_id = job.id
+    rx_id = rx.id
+    db_session.commit()
+
+    monkeypatch.setattr(runner, "SessionLocal", lambda: Session(bind=db_session.get_bind()))
+    runner._queue_expired_prescription_files()
+
+    db_session.expire_all()
+    assert db_session.get(OcrJobs, job_id) is None
+    assert db_session.query(OcrJobItems).filter_by(ocr_job_id=job_id).count() == 0
+    assert db_session.get(Prescriptions, rx_id).status == "DELETED"
+    assert db_session.get(Prescriptions, rx_id).raw_ocr_text is None
+    assert db_session.query(BackgroundJob).filter_by(kind="DELETE_FILE").count() == 0
+
+
+def test_pv03_preserves_unexpired_guest_active_job_and_user_records(db_session, monkeypatch):
+    from app.modules.medication.models import OcrJobItems, OcrJobs
+    from app.workers import runner
+
+    now = datetime.now(timezone.utc)
+    # 1. Unexpired Guest (within 24h TTL)
+    fresh_guest_rx = Prescriptions(
+        id=uuid4(),
+        is_guest=True,
+        original_file_url="1" * 32,
+        status="PENDING_REVIEW",
+        expires_at=now + timedelta(hours=12),
+    )
+    # 2. Expired Guest with active PROCESSING job (must not race with in-flight worker)
+    active_guest_rx = Prescriptions(
+        id=uuid4(),
+        is_guest=True,
+        original_file_url="2" * 32,
+        status="UPLOADED",
+        expires_at=now - timedelta(hours=1),
+    )
+    # 3. Registered USER prescription (even with past expires_at)
+    user_rx = Prescriptions(
+        id=uuid4(),
+        is_guest=False,
+        original_file_url="3" * 32,
+        status="CONFIRMED",
+        expires_at=now - timedelta(hours=48),
+    )
+    db_session.add_all([fresh_guest_rx, active_guest_rx, user_rx])
+    db_session.flush()
+
+    fresh_job = OcrJobs(id=uuid4(), prescription_id=fresh_guest_rx.id, status="COMPLETED")
+    active_job = OcrJobs(id=uuid4(), prescription_id=active_guest_rx.id, status="PROCESSING")
+    user_job = OcrJobs(id=uuid4(), prescription_id=user_rx.id, status="COMPLETED")
+    db_session.add_all([fresh_job, active_job, user_job])
+    db_session.flush()
+    db_session.add(OcrJobItems(id=uuid4(), ocr_job_id=fresh_job.id, item_order=1, extracted_name="Fresh"))
+    db_session.add(OcrJobItems(id=uuid4(), ocr_job_id=user_job.id, item_order=1, extracted_name="UserMed"))
+    db_session.commit()
+
+    monkeypatch.setattr(runner, "SessionLocal", lambda: Session(bind=db_session.get_bind()))
+    runner._queue_expired_prescription_files()
+
+    db_session.expire_all()
+    assert db_session.get(OcrJobs, fresh_job.id) is not None
+    assert db_session.get(OcrJobs, active_job.id) is not None
+    assert db_session.get(OcrJobs, user_job.id) is not None
+    assert db_session.get(Prescriptions, fresh_guest_rx.id).original_file_url == "1" * 32
+    assert db_session.get(Prescriptions, active_guest_rx.id).original_file_url == "2" * 32
+    assert db_session.get(Prescriptions, user_rx.id).original_file_url == "3" * 32
+    assert db_session.query(BackgroundJob).filter_by(kind="DELETE_FILE").count() == 0
 

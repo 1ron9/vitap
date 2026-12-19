@@ -11,6 +11,8 @@
 | M1 Đợt B/C, quyết định phạm vi và kết quả nghiệm thu | [m1-phase-b-c.md](m1-phase-b-c.md) |
 | Dashboard M1, số đo gốc, thống kê và bộ lọc ngày | [m1-dashboard.md](m1-dashboard.md) |
 | Cấu hình, migration, worker và kiểm thử | [development.md](development.md) |
+| Kế hoạch triển khai local & public demo (Sprint 7) | [DEPLOYMENT_PLAN.md](DEPLOYMENT_PLAN.md) |
+| Bàn giao phân hệ M3 AI Assistant | [m3/HANDOFF-M3.md](m3/HANDOFF-M3.md) |
 | Làm task và mở PR theo quy trình dev → main | [CONTRIBUTING](../CONTRIBUTING.md) |
 | Hợp đồng API đã triển khai | [Hướng dẫn contract](../contracts/README.md), [OpenAPI](../contracts/openapi.json) |
 | Ghi nhận quyết định kỹ thuật | [decisions/](decisions/README.md) |
