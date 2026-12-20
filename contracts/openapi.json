@@ -11176,6 +11176,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Quá nhiều yêu cầu kiểm tra tương tác"
           }
         },
         "summary": "Check Medication Interactions",

@@ -1,7 +1,7 @@
 import unicodedata
 from collections import defaultdict
 
-from sqlalchemy import and_, case, func, literal, or_, select, union
+from sqlalchemy import case, func, literal, or_, select, union
 from sqlalchemy.orm import Session
 
 from app.modules.medication.catalog_schemas import (
@@ -29,9 +29,11 @@ _INN_SEARCH_ALIASES: dict[str, tuple[str, ...]] = {
     "amoxicilin": ("amoxicilin", "amoxicillin"),
 }
 
-# Tighter trigram fuzzy thresholds prevent LASA false positives such as
+# Keep drug fuzzy fallback aligned with pg_trgm default (0.3) so multi-word
+# drug names still match single-token typos when Phase 1 exact/ILIKE finds 0 rows;
+# tighten ingredient fuzzy threshold to prevent LASA false positives such as
 # similarity("piracetam", "paracetamol") ≈ 0.375.
-_DRUG_FUZZY_THRESHOLD = 0.45
+_DRUG_FUZZY_THRESHOLD = 0.30
 _INGREDIENT_FUZZY_THRESHOLD = 0.50
 
 
@@ -138,12 +140,7 @@ class CatalogSearch:
         if self.postgres:
             fuzzy_terms = [t for t in terms if len(t) >= 3]
             for term in fuzzy_terms:
-                predicates.append(
-                    and_(
-                        Ingredients.normalized_name.op("%")(term),
-                        func.similarity(folded, term) >= _INGREDIENT_FUZZY_THRESHOLD,
-                    )
-                )
+                predicates.append(func.similarity(folded, term) >= _INGREDIENT_FUZZY_THRESHOLD)
             rank = self._fuzzy_rank(Ingredients.name, terms)
         else:
             rank = self._exact_rank(Ingredients.name, terms)
@@ -224,12 +221,7 @@ class CatalogSearch:
         if self.postgres:
             fuzzy_terms = [t for t in terms if len(t) >= 3]
             for term in fuzzy_terms:
-                ing_predicates.append(
-                    and_(
-                        Ingredients.normalized_name.op("%")(term),
-                        func.similarity(folded_ing, term) >= _INGREDIENT_FUZZY_THRESHOLD,
-                    )
-                )
+                ing_predicates.append(func.similarity(folded_ing, term) >= _INGREDIENT_FUZZY_THRESHOLD)
             ingredient_score = self._fuzzy_rank(Ingredients.name, terms)
             brand_rank = self._fuzzy_rank(Drugs.brand_name, terms)
             norm_brand_rank = self._exact_rank(Drugs.normalized_brand_name, terms)
@@ -265,18 +257,8 @@ class CatalogSearch:
         ]
         if self.postgres:
             for term in fuzzy_terms:
-                drug_predicates.append(
-                    and_(
-                        Drugs.brand_name.op("%")(term),
-                        func.similarity(folded_brand, term) >= _DRUG_FUZZY_THRESHOLD,
-                    )
-                )
-                drug_predicates.append(
-                    and_(
-                        Drugs.generic_name.op("%")(term),
-                        func.similarity(folded_generic, term) >= _DRUG_FUZZY_THRESHOLD,
-                    )
-                )
+                drug_predicates.append(func.similarity(folded_brand, term) >= _DRUG_FUZZY_THRESHOLD)
+                drug_predicates.append(func.similarity(folded_generic, term) >= _DRUG_FUZZY_THRESHOLD)
 
         statement = (
             select(Drugs)
