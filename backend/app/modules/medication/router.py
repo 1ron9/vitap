@@ -19,7 +19,7 @@ from app.modules.medication.schemas import OcrJobResponse, OcrReviewRequest, Ocr
 from app.modules.medication.service import MAX_UPLOAD_BYTES, MedicationOcrService
 from app.shared.principal import Principal, get_principal
 from app.shared.quota import enforce_ocr_daily_quota
-from app.shared.rate_limit import get_client_ip, limit_ocr_upload
+from app.shared.rate_limit import get_client_ip, limit_interaction_check, limit_ocr_upload
 
 router = APIRouter(tags=["F2/M2 - Số hóa Đơn thuốc & Dược phẩm"])
 ocr_service = MedicationOcrService()
@@ -37,12 +37,18 @@ def search_drugs(
     page_size: CatalogPageSize = 20,
     db: Session = Depends(get_db),
 ):
-    return CatalogSearch(db).drugs(q, ingredient_id, page, page_size)
+    try:
+        return CatalogSearch(db).drugs(q, ingredient_id, page, page_size)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Dữ liệu danh mục thuốc tạm thời không khả dụng") from None
 
 
 @router.get("/drugs/{drug_id}", response_model=DrugDetail)
 def get_drug(drug_id: UUID, db: Session = Depends(get_db)):
-    result = CatalogSearch(db).drug(drug_id)
+    try:
+        result = CatalogSearch(db).drug(drug_id)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Dữ liệu danh mục thuốc tạm thời không khả dụng") from None
     if result is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy thuốc")
     return result
@@ -55,22 +61,33 @@ def search_ingredients(
     page_size: CatalogPageSize = 20,
     db: Session = Depends(get_db),
 ):
-    return CatalogSearch(db).ingredients(q, page, page_size)
+    try:
+        return CatalogSearch(db).ingredients(q, page, page_size)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Dữ liệu hoạt chất tạm thời không khả dụng") from None
 
 
 @router.get("/ingredients/{ingredient_id}", response_model=Ingredient)
 def get_ingredient(ingredient_id: UUID, db: Session = Depends(get_db)):
-    result = db.get(Ingredients, ingredient_id)
+    try:
+        result = db.get(Ingredients, ingredient_id)
+    except SQLAlchemyError:
+        raise HTTPException(503, "Dữ liệu hoạt chất tạm thời không khả dụng") from None
     if result is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy hoạt chất")
     return result
 
 
-@router.post("/interactions/check", response_model=InteractionReport)
+@router.post(
+    "/interactions/check",
+    response_model=InteractionReport,
+    responses={429: {"description": "Quá nhiều yêu cầu kiểm tra tương tác"}},
+)
 def check_medication_interactions(
     request: InteractionCheck,
     principal: Principal = Depends(get_principal),
     db: Session = Depends(get_db),
+    _: None = Depends(limit_interaction_check),
 ):
     try:
         return check_interactions(db, request, principal)

@@ -109,11 +109,9 @@ export function Confirm({ state, jobId, image, onChange, onSaveFailed, onDone, e
   return (
     <div ref={root} className="space-y-4" style={embedded ? undefined : { paddingBottom: barH + 16, ['--bar-h' as string]: `${barH}px` }}>
       {hasUnresolved && (
-        <div className="sticky top-[120px] z-20 lg:top-[76px]">
-          <Banner tone="warning" icon={<BadgeQuestionMark size={20} />} className="shadow-e1">
-            {UNRESOLVED_BANNER}
-          </Banner>
-        </div>
+        <Banner tone="warning" icon={<BadgeQuestionMark size={20} />}>
+          {UNRESOLVED_BANNER}
+        </Banner>
       )}
       {manual && (
         <Banner tone="info">Bạn đang nhập tay danh sách thuốc. Hãy chép đúng tên và hàm lượng như trên đơn hoặc vỏ hộp thuốc.</Banner>
