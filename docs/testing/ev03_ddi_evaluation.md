@@ -18,7 +18,7 @@
 | **Độ chính xác mức độ nghiêm trọng (`Severity`)** | **20/20 (100.0%)** | Khớp chính xác `MAJOR`, `MODERATE`, `MINOR` (kể cả cặp đảo thứ tự & thuốc đa hoạt chất) |
 | **Tỷ lệ `UNRESOLVED_DRUG`** | **2/2 ca kỹ thuật (6.7% toàn tập)** | Chặn 100% ca chưa định danh, không kết luận an toàn giả |
 
-## 2. Phân tích ngắn (ghép vào PA04 & Báo cáo cuối kỳ)
+## 2. Phân tích ngắn (tổng hợp cho Báo cáo cuối kỳ)
 - **False Negative (FN = 0):** Toàn bộ 20 ca tương tác có bằng chứng (bao gồm cặp đảo thứ tự `canonical_order_reversed` và thuốc phối hợp đa hoạt chất `multi_ingredient_combo`) đều được Rule Engine phát hiện đầy đủ, không bỏ sót cảnh báo.
 - **Rào chắn an toàn:** 2/2 ca `UNRESOLVED_DRUG`, 6/6 ca `INSUFFICIENT_DATA` (thiếu mapping DDInter, cặp severity `Unknown` đã loại, thiếu negative coverage, trùng hoạt chất) và 2/2 ca fixture `NO_KNOWN_INTERACTION_IN_DATABASE` đều trả đúng trạng thái, tuân thủ tuyệt đối nguyên tắc *không suy diễn an toàn khi thiếu bằng chứng*.
 - **Giới hạn đã ghi nhận:** 20 ca khoa học trùng nguồn với tập active `ddi_rules.csv` (DDInter v1.0) nên chỉ số phản ánh *tính đúng đắn tất định (deterministic verification)* của Rule Engine, không báo cáo như đánh giá độc lập ngoài mẫu.

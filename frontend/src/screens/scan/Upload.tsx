@@ -1,9 +1,42 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlignCenterVertical, Camera, Clock, ImagePlus, Keyboard, RotateCcw, ScanSearch, Sun } from 'lucide-react'
 import { useApp } from '@/app/state'
+import { useSession } from '@/features/auth/session'
 import { Banner, Button, Card } from '@/components/ui'
 import { MAX_UPLOAD_MB } from '@/data/health'
 import { cn } from '@/lib/cn'
+
+function consentScope(isGuest: boolean, userId?: string): { store: 'session' | 'local'; key: string } | null {
+  if (isGuest) return { store: 'session', key: 'vitap-ocr-upload-consent:guest' }
+  if (userId) return { store: 'local', key: `vitap-ocr-upload-consent:${userId}` }
+  return null
+}
+
+function readConsent(isGuest: boolean, userId?: string): boolean {
+  if (typeof window === 'undefined') return false
+  const scope = consentScope(isGuest, userId)
+  if (!scope) return false
+  try {
+    const storage = scope.store === 'session' ? window.sessionStorage : window.localStorage
+    return storage?.getItem(scope.key) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeConsent(isGuest: boolean, userId: string | undefined, next: boolean): void {
+  if (typeof window === 'undefined') return
+  const scope = consentScope(isGuest, userId)
+  if (!scope) return
+  try {
+    const storage = scope.store === 'session' ? window.sessionStorage : window.localStorage
+    if (!storage) return
+    if (next) storage.setItem(scope.key, '1')
+    else storage.removeItem(scope.key)
+  } catch {
+    // Ignore storage quota or restricted-context failures
+  }
+}
 
 export function Upload({ error, onImage, onManual, onError }: {
   error?: 'invalid' | 'expired'
@@ -12,14 +45,36 @@ export function Upload({ error, onImage, onManual, onError }: {
   onError: (e: 'invalid') => void
 }) {
   const { isGuest } = useApp()
+  const session = useSession()
+  const userId = session.user?.id
   const input = useRef<HTMLInputElement>(null)
   const camera = useRef<HTMLInputElement>(null)
   const [drag, setDrag] = useState(false)
-  const [consent, setConsent] = useState(false)
+  const [consent, setConsent] = useState(() => readConsent(isGuest, userId))
+  const [pendingFile, setPendingFile] = useState<File | null>(null)
+  const [consentHint, setConsentHint] = useState(false)
+
+  useEffect(() => {
+    setConsent(readConsent(isGuest, userId))
+    setPendingFile(null)
+    setConsentHint(false)
+  }, [isGuest, userId])
+
   const accept = (file?: File | null) => {
     if (!file) return
-    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > MAX_UPLOAD_MB * 1024 * 1024) return onError('invalid')
-    if (consent) onImage(file, URL.createObjectURL(file))
+    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > MAX_UPLOAD_MB * 1024 * 1024) {
+      setPendingFile(null)
+      setConsentHint(false)
+      return onError('invalid')
+    }
+    if (!consent) {
+      setPendingFile(file)
+      setConsentHint(true)
+      return
+    }
+    setPendingFile(null)
+    setConsentHint(false)
+    onImage(file, URL.createObjectURL(file))
   }
   return <div className="space-y-4">
     {isGuest && <Banner tone="info">Phiên khách xử lý ảnh thật trên backend; dữ liệu phiên khách có thời hạn lưu trữ.</Banner>}
@@ -33,10 +88,25 @@ export function Upload({ error, onImage, onManual, onError }: {
         <Button icon={<Camera size={18} />} onClick={() => camera.current?.click()} disabled={!consent} className="sm:hidden">Chụp ảnh</Button>
         <Button variant="secondary" icon={<ImagePlus size={18} />} onClick={() => input.current?.click()} disabled={!consent} className="sm:border-transparent sm:bg-brand-600 sm:text-white sm:hover:bg-brand-700"><span className="sm:hidden">Chọn từ thư viện</span><span className="hidden sm:inline">Chọn ảnh</span></Button>
       </div>
-      <label className="mt-4 flex max-w-xl items-start gap-2 text-left text-sm text-ink-700"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-1 accent-brand-600" /><span>Tôi đồng ý gửi ảnh đơn thuốc lên máy chủ VitaP để PaddleOCR xử lý và trích xuất thông tin.</span></label>
+      {consentHint && !consent && pendingFile && (
+        <p role="status" className="mt-3 rounded-lg border border-yellow-line bg-yellow-bg px-3 py-2 text-xs font-medium text-yellow-ink">
+          Vui lòng tích đồng ý xử lý ảnh bên dưới để tiếp tục quét ảnh “{pendingFile.name}”.
+        </p>
+      )}
+      <label className={cn('mt-4 flex max-w-xl items-start gap-2 rounded-lg p-2 text-left text-sm text-ink-700 transition-colors', consentHint && !consent && 'border border-yellow-line bg-yellow-bg/60')}><input type="checkbox" checked={consent} onChange={(e) => {
+        const checked = e.target.checked
+        setConsent(checked)
+        writeConsent(isGuest, userId, checked)
+        if (checked && pendingFile) {
+          const file = pendingFile
+          setPendingFile(null)
+          setConsentHint(false)
+          onImage(file, URL.createObjectURL(file))
+        }
+      }} className="mt-1 accent-brand-600" /><span>Tôi đồng ý gửi ảnh đơn thuốc lên máy chủ VitaP để PaddleOCR xử lý và trích xuất thông tin.</span></label>
       <p className="mt-4 text-xs text-ink-600">JPG, PNG · tối đa {MAX_UPLOAD_MB} MB</p>
-      <input ref={input} type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(e) => accept(e.target.files?.[0])} />
-      <input ref={camera} type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only" onChange={(e) => accept(e.target.files?.[0])} />
+      <input ref={input} type="file" accept="image/jpeg,image/png" className="sr-only" onChange={(e) => { accept(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={camera} type="file" accept="image/jpeg,image/png" capture="environment" className="sr-only" onChange={(e) => { accept(e.target.files?.[0]); e.target.value = '' }} />
     </div>
     <Card className="p-5"><p className="text-sm font-semibold text-ink-900">Mẹo chụp ảnh</p><ul className="mt-3 grid gap-3 sm:grid-cols-3">{[
       { icon: Sun, title: 'Đủ sáng', text: 'Tránh bóng và đèn chói lên chữ' },

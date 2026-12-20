@@ -185,6 +185,62 @@ class _Route:
     timeout_s: float
 
 
+def _extract_safe_error_tags(err: BaseException) -> list[str]:
+    tags: list[str] = []
+    resp = getattr(err, "response", None)
+    status = getattr(resp, "status_code", None)
+    if status is None:
+        status = getattr(err, "status_code", None)
+    if isinstance(status, int) and not isinstance(status, bool):
+        tags.append(f"status={status}")
+
+    for attr in ("code", "grpc_status_code"):
+        val = getattr(err, attr, None)
+        if val is None or isinstance(val, bool):
+            continue
+        if isinstance(val, int):
+            tags.append(f"code={val}")
+            break
+        name = getattr(val, "name", None)
+        if isinstance(name, str) and 0 < len(name) <= 32 and name.isascii() and name.replace("_", "").isalnum():
+            tags.append(f"code={name}")
+            break
+        if isinstance(val, str) and 0 < len(val) <= 32 and val.isascii() and val.replace("_", "").isalnum():
+            tags.append(f"code={val}")
+            break
+
+    errno = getattr(err, "errno", None)
+    if isinstance(errno, int) and not isinstance(errno, bool):
+        tags.append(f"errno={errno}")
+    return tags
+
+
+def _next_chained_error(err: BaseException) -> BaseException | None:
+    if getattr(err, "__cause__", None) is not None:
+        return err.__cause__
+    if getattr(err, "__suppress_context__", False):
+        return None
+    return getattr(err, "__context__", None)
+
+
+def _safe_error_summary(exc: Exception) -> str:
+    """Format an exception summary using only class names and status/error codes (never str(exc), URLs, or keys)."""
+    parts = _extract_safe_error_tags(exc)
+    seen_ids: set[int] = {id(exc)}
+    cur = _next_chained_error(exc)
+    for _ in range(3):
+        if cur is None or id(cur) in seen_ids:
+            break
+        seen_ids.add(id(cur))
+        parts.append(f"cause={type(cur).__name__}")
+        for tag in _extract_safe_error_tags(cur):
+            if tag not in parts:
+                parts.append(tag)
+        cur = _next_chained_error(cur)
+    name = type(exc).__name__
+    return f"{name}({', '.join(parts)})" if parts else name
+
+
 class LcelGenerationEngine:
     """Mỗi route là chain `prompt | llm | StrOutputParser`, parse Pydantic sau cùng để biết chính xác model nào đã trả lời."""
 
@@ -247,7 +303,7 @@ class LcelGenerationEngine:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - 429/5xx/timeout/rỗng/sai schema đều chuyển tuyến
-                logger.warning("LLM route %s (%s) failed: %s", route.name, kind, type(exc).__name__)
+                logger.warning("LLM route %s (%s) failed: %s", route.name, kind, _safe_error_summary(exc))
         raise GenerationUnavailable("all LLM routes failed")
 
     async def generate(self, kind: Literal["chat", "explain"], variables: dict[str, Any]) -> GenerationResult[Any]:

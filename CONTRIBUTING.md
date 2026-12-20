@@ -67,9 +67,6 @@ Không sửa test để che lỗi; cập nhật test khi contract đổi và gi�
 
 ## Bàn giao tài liệu trên Drive
 
-Khi upload tài liệu mới hoặc cập nhật tài liệu hiện có trên [Drive chung](https://drive.google.com/drive/folders/1_ik5G4XIdZu2JeFgXxFPTC7FoMAGTaZg),
-người upload phải cập nhật [docs/DRIVE_GUIDE.md](docs/DRIVE_GUIDE.md) trong cùng đợt bàn giao:
-link/ID, mô tả nội dung vừa upload, version, owner, trạng thái review, tài liệu bị thay thế
-và ảnh hưởng tới code/API/schema/dataset nếu có. Thêm dòng changelog để người khác và
-AI agent biết nguồn nào mới hoặc đã đổi. Thay đổi chỉ mục đi qua PR vào dev như tài liệu khác.
+Khi upload tài liệu mới, snapshot DB hoặc dataset/benchmark lớn lên [Drive chung](https://drive.google.com/drive/folders/1_ik5G4XIdZu2JeFgXxFPTC7FoMAGTaZg),
+người upload cần ghi rõ version, owner, trạng thái review và cập nhật mục lục tương ứng trong [docs/README.md](docs/README.md) (chỉ giữ script, manifest/cấu hình nhỏ và báo cáo phân tích `.md` trên repo).
 Ngày upload mới hơn không tự làm một bản nháp thành tài liệu đã được nhóm duyệt.

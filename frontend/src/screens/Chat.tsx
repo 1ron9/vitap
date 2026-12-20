@@ -534,6 +534,15 @@ function ChatInner() {
   }, []);
 
   useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (text && el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+    }
+  }, [text]);
+
+  useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [msgs.length, typing, activeId]);
 
@@ -1015,7 +1024,7 @@ function ChatInner() {
                         ? "Hỏi về thuốc hoặc sức khỏe của bạn…"
                         : "Hỏi kiến thức y khoa tổng quát…"
                   }
-                  className="max-h-32 min-h-10 flex-1 resize-none bg-transparent py-2 text-base text-ink-900 outline-none placeholder:text-ink-400 disabled:cursor-not-allowed"
+                  className="max-h-32 min-h-10 flex-1 resize-none overflow-y-auto bg-transparent py-2 text-base text-ink-900 outline-none placeholder:text-ink-400 disabled:cursor-not-allowed"
                 />
                 <button
                   type="submit"
@@ -1028,9 +1037,21 @@ function ChatInner() {
               </form>
             </div>
             {paused ? (
-              <p className="mt-2 text-center text-xs font-medium text-ink-900">
-                Phiên trò chuyện được tạm dừng. Hãy mở phiên mới nếu muốn đặt câu hỏi khác.
-              </p>
+              <div className="mt-2.5 flex flex-col items-center justify-between gap-2 rounded-xl border border-red-line/30 bg-red-bg/50 px-3 py-2 sm:flex-row">
+                <p className="text-center text-xs font-medium text-ink-900 sm:text-left">
+                  Phiên trò chuyện này đã khóa vì có cảnh báo khẩn cấp.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  icon={<Plus size={15} aria-hidden />}
+                  onClick={newSession}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  Bắt đầu cuộc trò chuyện mới
+                </Button>
+              </div>
             ) : (
               <p className="mt-2 text-center text-xs text-ink-600">
                 Trợ lý chỉ cung cấp thông tin tham khảo, không thay thế bác sĩ.
@@ -1109,7 +1130,7 @@ function Bubble({
 
   if (m.kind === "emergency")
     return (
-      <div role="alert" className="rounded-2xl bg-red-line p-5 text-white shadow-e2 sm:p-6">
+      <div role="alert" className="rounded-2xl bg-red-fill p-5 text-white shadow-e2 sm:p-6">
         <div className="flex items-center gap-2.5">
           <Siren size={24} aria-hidden />
           <p className="text-lg font-bold">Đây có thể là tình huống khẩn cấp</p>

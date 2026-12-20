@@ -67,6 +67,8 @@ function AuthInner({ onClose }: { onClose: () => void }) {
 
   const switchTab = (t: Tab) => {
     setTab(t);
+    setPassword("");
+    setConfirm("");
     setErrors({});
     setConsentError(false);
     setFormError(null);

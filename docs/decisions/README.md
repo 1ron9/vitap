@@ -13,7 +13,7 @@ Lịch sử quyết định của lần setup nằm trong [codebase-migration.md
 3. Đặt trạng thái Proposed khi đang thảo luận. Chỉ chuyển Accepted khi có quyết định
    được nhóm/reviewer xác nhận và dẫn link PR hoặc biên bản.
 4. Quyết định thay thế phải dẫn hai chiều tới bản cũ; giữ lịch sử.
-5. Nếu thay đổi nguồn Drive, cập nhật [DRIVE_GUIDE](../DRIVE_GUIDE.md) cùng đợt.
+5. Nếu cập nhật nguồn Drive lớn, đồng bộ chỉ mục trong [docs/README.md](../README.md) cùng đợt.
 
 ## Mẫu
 

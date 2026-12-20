@@ -33,15 +33,16 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const base =
-    'inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors duration-150 ease-out select-none disabled:pointer-events-auto'
+    'inline-flex items-center justify-center gap-2 rounded-xl font-medium whitespace-nowrap transition-all duration-150 ease-out select-none active:scale-[0.985] motion-reduce:active:scale-100 disabled:pointer-events-auto disabled:active:scale-100'
   const sizes = { sm: 'h-9 px-3 text-sm', md: 'h-11 px-4 text-[15px]' }
   const variants = {
     primary:
-      'bg-brand-600 text-white hover:bg-brand-700 active:bg-brand-700 disabled:bg-line-200 disabled:text-ink-600',
+      'bg-brand-600 text-white shadow-[0_1px_2px_rgba(28,70,160,0.28),inset_0_1px_0_rgba(255,255,255,0.16)] hover:bg-brand-700 hover:shadow-[0_4px_12px_rgba(36,87,197,0.24),inset_0_1px_0_rgba(255,255,255,0.14)] active:bg-brand-700 disabled:bg-line-200 disabled:text-ink-600 disabled:shadow-none',
     secondary:
-      'bg-surface text-ink-900 border border-line-200 hover:border-ink-400 hover:bg-bg-50 active:bg-line-100 disabled:text-ink-400 disabled:bg-bg-50',
+      'bg-surface text-ink-900 border border-line-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-ink-400/70 hover:bg-bg-50 active:bg-line-100 disabled:text-ink-400 disabled:bg-bg-50 disabled:shadow-none',
     ghost: 'text-brand-fg hover:bg-brand-50 active:bg-brand-100 disabled:text-ink-400 disabled:bg-transparent',
-    danger: 'bg-red-line text-white hover:bg-red-ink disabled:bg-line-200 disabled:text-ink-600',
+    danger:
+      'bg-red-fill text-white shadow-[0_1px_2px_rgba(142,27,27,0.28),inset_0_1px_0_rgba(255,255,255,0.15)] hover:bg-red-fill-hover active:bg-red-fill-hover disabled:bg-line-200 disabled:text-ink-600 disabled:shadow-none',
   }
   return (
     <button
@@ -61,10 +62,12 @@ export function IconButton({
   label,
   children,
   className,
+  type = 'button',
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
     <button
+      type={type}
       aria-label={label}
       title={label}
       className={cn(
@@ -113,9 +116,11 @@ export function TextField({ label, helper, error, unit, mono, type = 'text', cla
       </label>
       <div
         className={cn(
-          'flex h-11 items-center rounded-lg border bg-surface transition-colors duration-150 focus-within:border-brand-600 focus-within:ring-2 focus-within:ring-brand-600/20',
-          error ? 'border-red-line' : 'border-line-200 hover:border-ink-400',
-          rest.disabled && 'bg-bg-50 opacity-70',
+          'flex h-11 items-center rounded-xl border bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-150 focus-within:ring-3',
+          error
+            ? 'border-red-line focus-within:border-red-line focus-within:ring-red-line/15'
+            : 'border-line-200 hover:border-ink-400/80 focus-within:border-brand-600 focus-within:ring-brand-600/15',
+          rest.disabled && 'bg-bg-50 opacity-70 shadow-none',
         )}
       >
         <input
@@ -213,7 +218,7 @@ export function Banner({
   const tones: Record<BannerTone, string> = {
     info: 'bg-brand-50 border-brand-100 text-ink-900 [--ic:var(--color-brand-fg)]',
     warning: 'bg-yellow-bg border-yellow-line text-yellow-ink [--ic:var(--color-yellow-ink)]',
-    emergency: 'bg-red-line border-red-line text-white [--ic:white]',
+    emergency: 'bg-red-fill border-red-fill text-white [--ic:white]',
     error: 'bg-surface border-line-200 border-l-[3px] border-l-red-ink text-ink-900 [--ic:var(--color-red-ink)]',
     neutral: 'bg-gray-bg border-line-200 text-gray-ink [--ic:var(--color-gray-ink)]',
   }
@@ -227,7 +232,7 @@ export function Banner({
   return (
     <div
       role={tone === 'emergency' || tone === 'error' ? 'alert' : 'status'}
-      className={cn('flex items-start gap-3 rounded-xl border px-4 py-3', tones[tone], className)}
+      className={cn('flex items-start gap-3 rounded-xl border px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]', tones[tone], className)}
     >
       <span className="mt-0.5 shrink-0 text-[var(--ic)]" aria-hidden>
         {icon ?? defaultIcon}
@@ -239,6 +244,7 @@ export function Banner({
       </div>
       {onDismiss && tone === 'info' && (
         <button
+          type="button"
           onClick={onDismiss}
           aria-label="Đóng thông báo"
           className="-mr-2 -mt-1.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-ink-600 hover:bg-brand-100"
@@ -252,7 +258,7 @@ export function Banner({
 
 /* ---------------- Card ---------------- */
 export function Card({ className, children, as: Tag = 'div' }: { className?: string; children: ReactNode; as?: 'div' | 'section' | 'article' | 'li' }) {
-  return <Tag className={cn('rounded-xl border border-line-200 bg-surface shadow-e1', className)}>{children}</Tag>
+  return <Tag className={cn('rounded-2xl border border-line-200/90 bg-surface shadow-e1', className)}>{children}</Tag>
 }
 
 /* ---------------- Segmented ---------------- */
@@ -274,12 +280,13 @@ export function Segmented<T extends string>({
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([])
   return (
-    <div role="tablist" aria-label={label} className={cn('inline-flex rounded-lg bg-line-100 p-1', className)}>
+    <div role="tablist" aria-label={label} className={cn('inline-flex rounded-xl bg-line-100/90 p-1 ring-1 ring-line-200/60', className)}>
       {options.map((o, i) => {
         const selected = o.value === value
         return (
           <button
             key={o.value}
+            type="button"
             ref={(el) => {
               refs.current[i] = el
             }}
@@ -295,9 +302,9 @@ export function Segmented<T extends string>({
               }
             }}
             className={cn(
-              'flex-1 rounded-md px-3 font-medium transition-all duration-150 ease-out',
+              'flex-1 rounded-lg px-3 font-medium transition-all duration-150 ease-out',
               size === 'lg' ? 'h-11 text-sm' : size === 'md' ? 'h-9 text-sm' : 'h-8 text-[13px]',
-              selected ? 'bg-surface text-ink-900 shadow-e1' : 'text-ink-600 hover:text-ink-900',
+              selected ? 'bg-surface text-ink-900 shadow-e1 ring-1 ring-black/[0.04] dark:ring-white/[0.06]' : 'text-ink-600 hover:text-ink-900',
             )}
           >
             {o.label}
@@ -378,14 +385,14 @@ export function Modal({
   }[variant]
   return (
     <div className={cn('fixed inset-0 z-50 flex', layout)}>
-      <div className="absolute inset-0 animate-fade-in bg-night/40" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 animate-fade-in bg-[#0f172a]/50 backdrop-blur-[2px] dark:bg-black/60" onClick={onClose} aria-hidden />
       <div
         ref={ref}
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
         style={{ ['--w' as string]: `${width}px` }}
-        className={cn('relative flex flex-col overflow-hidden bg-surface shadow-e2 sm:max-w-[var(--w)]', panel)}
+        className={cn('relative flex flex-col overflow-hidden border border-line-200/70 bg-surface shadow-e2 sm:max-w-[var(--w)]', panel)}
       >
         {(variant === 'modal' || variant === 'side') && <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-line-200 lg:hidden" aria-hidden />}
         {children}

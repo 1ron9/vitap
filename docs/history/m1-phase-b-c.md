@@ -17,9 +17,9 @@ Các thay đổi được mở PR riêng vào `dev`; không phát hành `main` t
 
 Schema hiện có revision `20261122_m1_symptoms` thêm index truy vấn triệu chứng;
 không tạo bảng thuốc hay bảng tổng hợp mới. OpenAPI là snapshot sinh từ app tại
-[`contracts/openapi.json`](../contracts/openapi.json). API thống kê và giới hạn dữ liệu
-legacy được mô tả tại [hợp đồng API](../contracts/README.md), giao diện tại
-[hướng dẫn Dashboard](m1-dashboard.md).
+[`contracts/openapi.json`](../../contracts/openapi.json). API thống kê và giới hạn dữ liệu
+legacy được mô tả tại [hợp đồng API](../../contracts/README.md), giao diện tại
+[hướng dẫn Dashboard](../m1-dashboard.md).
 
 ## Quyết định phạm vi và chỗ khác tài liệu thiết kế
 

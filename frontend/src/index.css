@@ -24,9 +24,9 @@
   --color-ink-900: #1b2430;
   --color-ink-600: #5b6673;
   --color-ink-400: #57606a;
-  --color-line-200: #e3e7eb;
-  --color-line-100: #eef1f4;
-  --color-bg-50: #f6f8fa;
+  --color-line-200: #dfe5ed;
+  --color-line-100: #edf1f6;
+  --color-bg-50: #f4f7fb;
 
   --color-lc-bg: #fff1e3;
   --color-lc-line: #d9730d;
@@ -34,6 +34,8 @@
 
   --color-red-bg: #fdecea;
   --color-red-line: #c62828;
+  --color-red-fill: #c62828;
+  --color-red-fill-hover: #a81e1e;
   --color-red-ink: #8e1b1b;
   --color-slate-bg: #e9effa;
   --color-slate-line: #3f5f99;
@@ -52,8 +54,8 @@
   --color-sev-minor-ink: #5c4300;
   --color-sev-minor-line: #d4a017;
 
-  --shadow-e1: 0 1px 2px rgba(27, 36, 48, 0.06);
-  --shadow-e2: 0 8px 24px rgba(27, 36, 48, 0.12);
+  --shadow-e1: 0 1px 2px rgba(15, 23, 42, 0.04), 0 3px 10px rgba(15, 23, 42, 0.04);
+  --shadow-e2: 0 4px 12px rgba(15, 23, 42, 0.06), 0 16px 36px rgba(15, 23, 42, 0.11);
 
   --animate-fade-in: fade-in 200ms ease-out;
   --animate-sheet-in: sheet-in 200ms ease-out;
@@ -141,7 +143,7 @@ body {
   --color-brand-700: #2f5bbf;
   --color-brand-fg: #8eaff5;
   --color-brand-ink: #b5cbfa;
-  --color-surface: #161b22;
+  --color-surface: #151b23;
   --color-night: #2b3442;
   --color-chart-1: #6e97f0;
   --color-aqua: #38bdf8;
@@ -152,9 +154,9 @@ body {
   --color-ink-900: #e6eaf0;
   --color-ink-600: #9ea9b5;
   --color-ink-400: #8b949e;
-  --color-line-200: #2b333d;
-  --color-line-100: #222a33;
-  --color-bg-50: #0e1217;
+  --color-line-200: #283240;
+  --color-line-100: #1e2733;
+  --color-bg-50: #0c1016;
 
   --color-lc-bg: #3a2410;
   --color-lc-line: #f08a2b;
@@ -173,8 +175,8 @@ body {
   --color-yellow-line: #e0a800;
   --color-yellow-ink: #ffe08a;
 
-  --shadow-e1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-e2: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --shadow-e1: 0 1px 2px rgba(0, 0, 0, 0.35), 0 4px 12px rgba(0, 0, 0, 0.25);
+  --shadow-e2: 0 8px 28px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
 @layer base {
@@ -188,6 +190,8 @@ body {
     font-size: 16px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
   :focus-visible {
     outline: 2px solid var(--color-brand-fg);
