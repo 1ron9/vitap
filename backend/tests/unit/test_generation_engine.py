@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 
 import httpx
@@ -229,3 +230,72 @@ def test_build_default_engine_supports_fallback_only_without_gemini_key(monkeypa
     assert engine.primary.name == "llama-3.3-70b-versatile"
     assert engine.primary_backup is None
     assert engine.fallback is None
+
+
+def test_lcel_error_logging_records_status_and_cause_without_leaking_keys(caplog: pytest.LogCaptureFixture) -> None:
+    class _CauseWithCode(Exception):
+        def __init__(self, code: int) -> None:
+            super().__init__("sensitive internal cause payload")
+            self.code = code
+
+    secret_url = "https://secret.test/?key=AIzaSySecretKey123"
+    req = httpx.Request("POST", secret_url)
+    resp = httpx.Response(429, request=req)
+    http_err = httpx.HTTPStatusError(f"429 Too Many Requests for url {secret_url}", request=req, response=resp)
+
+    try:
+        try:
+            raise _CauseWithCode(503)
+        except _CauseWithCode as cause:
+            raise RuntimeError("failed key=sk-secret-456") from cause
+    except RuntimeError as exc:
+        wrapped_err = exc
+
+    primary = _FakeChatModel(responses=[http_err])
+    fallback = _FakeChatModel(responses=[wrapped_err])
+    engine = LcelGenerationEngine.from_models(primary, fallback, _settings())
+
+    with caplog.at_level(logging.WARNING, logger="app.modules.ai_assistant.rag.generation.lcel_chain"):
+        with pytest.raises(GenerationUnavailable):
+            asyncio.run(engine.generate("chat", _chat_vars()))
+
+    log_text = caplog.text
+    assert "status=429" in log_text
+    assert "code=503" in log_text
+    assert "AIzaSySecretKey123" not in log_text
+    assert "sk-secret-456" not in log_text
+    assert "https://secret.test" not in log_text
+
+
+def test_lcel_error_logging_walks_multi_hop_causes_without_leaking_secrets(caplog: pytest.LogCaptureFixture) -> None:
+    class _DeepCause(Exception):
+        def __init__(self, code: int) -> None:
+            super().__init__("deep secret Bearer super-secret-token")
+            self.code = code
+
+    class _MiddleWrapper(Exception):
+        pass
+
+    try:
+        try:
+            try:
+                raise _DeepCause(503)
+            except _DeepCause as deep:
+                raise _MiddleWrapper("middle wrapper secret=mid-key-789") from deep
+        except _MiddleWrapper as mid:
+            raise RuntimeError("outer wrapper secret=out-key-000") from mid
+    except RuntimeError as outer:
+        nested_err = outer
+
+    primary = _FakeChatModel(responses=[nested_err])
+    engine = LcelGenerationEngine.from_models(primary, None, _settings())
+
+    with caplog.at_level(logging.WARNING, logger="app.modules.ai_assistant.rag.generation.lcel_chain"):
+        with pytest.raises(GenerationUnavailable):
+            asyncio.run(engine.generate("chat", _chat_vars()))
+
+    log_text = caplog.text
+    assert "code=503" in log_text
+    assert "super-secret-token" not in log_text
+    assert "mid-key-789" not in log_text
+    assert "out-key-000" not in log_text

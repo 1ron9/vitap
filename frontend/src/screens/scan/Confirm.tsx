@@ -231,18 +231,18 @@ export function Confirm({ state, jobId, image, onChange, onSaveFailed, onDone, e
             'Đã đối chiếu tất cả các mục'
           )}
         </p>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:ml-auto">
+        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
           {pending > 0 && (
-            <Button variant="secondary" iconRight={<ArrowDown size={18} aria-hidden />} onClick={goNext}>
+            <Button variant="secondary" iconRight={<ArrowDown size={18} aria-hidden />} onClick={goNext} className="shrink-0">
               Đến thuốc tiếp theo
             </Button>
           )}
           {helper && (
-            <p id={helperId} className="text-[13px] text-ink-600 sm:order-first sm:text-right">
+            <p id={helperId} className={cn('text-[13px] text-ink-600', inFlow ? 'order-last w-full lg:text-right' : 'order-last w-full sm:order-first sm:w-auto sm:text-right')}>
               {helper}
             </p>
           )}
-          <Button onClick={submit} disabled={disabled} loading={saving && !saveFailed} aria-describedby={helper ? helperId : undefined} className="sm:min-w-[180px]">
+          <Button onClick={submit} disabled={disabled} loading={saving && !saveFailed} aria-describedby={helper ? helperId : undefined} className="shrink-0 sm:min-w-[180px]">
             Xem kết quả
           </Button>
         </div>

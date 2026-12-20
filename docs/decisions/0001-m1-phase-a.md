@@ -3,7 +3,7 @@
 - Trạng thái: Proposed (chờ review repo; yêu cầu đã được người dùng xác nhận trong chat ngày 17/11/2026)
 - Baseline: dev `a0b6c35aeb45bf6ed79a7f4a12239236f42121ef`.
 - Phạm vi: HM-01/02/03, HM-04 điều chỉnh, HM-06 chuyển vào A, PV-02 phần M1 và FD-04.
-- Nguồn tham chiếu: API-01 v1.0 và DB-01 v3 qua [DRIVE_GUIDE](../DRIVE_GUIDE.md); implementation plan local chứa D01–D13 được xác nhận.
+- Nguồn tham chiếu: API-01 v1.0, DB-01 v3 và [bàn giao Đợt A](../history/m1-phase-a.md).
 
 ## Quyết định triển khai
 

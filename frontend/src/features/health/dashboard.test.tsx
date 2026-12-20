@@ -6,7 +6,13 @@ import { MemoryRouter } from "react-router-dom";
 import { AppProvider } from "@/app/state";
 import { clearSession, establishSession } from "@/features/auth/session";
 import { Dashboard } from "@/screens/Dashboard";
-import { analyticsPath, chartPoints, dashboardBounds, presetRange } from "./dashboard-data";
+import {
+  analyticsPath,
+  chartPoints,
+  dashboardBounds,
+  dashboardRangeError,
+  presetRange,
+} from "./dashboard-data";
 import { healthMutation } from "./hooks";
 import type { RawObservation } from "./types";
 
@@ -73,6 +79,16 @@ it("maps Vietnamese calendar dates, glucose units and same-time BP readings with
     to: "2020-01-02T17:00:00.000Z",
   });
   expect(dashboardBounds({ from: "2020-01-01", to: "2021-01-01" })).toBeNull();
+  expect(dashboardRangeError({ from: "", to: "2020-01-02" })).toBe(
+    "Vui lòng chọn đủ cả ngày bắt đầu và ngày kết thúc.",
+  );
+  expect(dashboardRangeError({ from: "2020-03-02", to: "2020-03-01" })).toBe(
+    "Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.",
+  );
+  expect(dashboardRangeError({ from: "2020-01-01", to: "2021-01-01" })).toBe(
+    "Khoảng thời gian thống kê tối đa là 366 ngày.",
+  );
+  expect(dashboardRangeError({ from: "2020-01-01", to: "2020-01-02" })).toBeNull();
   expect(analyticsPath("HEART_RATE", { from: "2020-02-29", to: "2020-03-01" }, "week")).toBe(
     "/analytics?observation_type=HEART_RATE&from=2020-02-29&to=2020-03-02&granularity=week&timezone=Asia%2FHo_Chi_Minh",
   );
@@ -139,6 +155,10 @@ it("explains why legacy readings were excluded from analytics", async () => {
   await screen.findByText("2 số đo cũ không thể tổng hợp:");
   expect(screen.getByText("1 · đơn vị không nhận diện")).toBeTruthy();
   expect(screen.getByText("1 · huyết áp thiếu hoặc sai một vế")).toBeTruthy();
+  expect(screen.getByText("Chưa có số đo huyết áp trong khoảng này.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Mở Sổ tay" }).getAttribute("href")).toBe("/journal");
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(screen.queryByLabelText("Biểu đồ thống kê kiểm thử")).toBeNull();
 });
 
 it("keeps a failed page out of the chart, retries all pages and refetches after Journal saves", async () => {

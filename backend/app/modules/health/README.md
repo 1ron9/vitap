@@ -8,5 +8,5 @@ Journal aggregate updates use one transaction and lock the parent entry. Allergy
 declarations and list mutations share the settings row lock. Personal context callers
 must use `policy.py` with Principal, mode and requested sections.
 
-Contract and acceptance: [docs/m1-phase-a.md](../../../../../docs/m1-phase-a.md).
+Contract and acceptance: [docs/history/m1-phase-a.md](../../../../docs/history/m1-phase-a.md).
 Metrics/charts for Phase B and chatbot/rule-engine integration remain outside this module's Phase A scope.

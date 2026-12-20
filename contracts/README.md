@@ -1,7 +1,7 @@
 # Hợp đồng API VitaP
 
 openapi.json mô tả endpoint backend hiện triển khai: Auth, Guest, M1 (gồm API số đo gốc), OCR M2 và hạ tầng.
-Phạm vi M1 và delta với API draft: [m1-phase-a.md](../docs/m1-phase-a.md). Xem trạng thái trong
+Phạm vi M1 và delta với API draft: [m1-phase-a.md](../docs/history/m1-phase-a.md). Xem trạng thái trong
 [README](../README.md) và ranh giới module trong [ARCHITECTURE](../docs/architecture.md).
 
 ### Số đo gốc cho Dashboard

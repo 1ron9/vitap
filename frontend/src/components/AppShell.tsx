@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { Outlet } from 'react-router-dom'
 import { LayoutDashboard, Lock, MessageSquareText, NotebookPen, ScanLine, UserRound } from 'lucide-react'
 import { GATE_COPY, useApp } from '@/app/state'
 import type { Route } from '@/app/variants'
 import { useDataSafe } from '@/data/db'
 import { cn } from '@/lib/cn'
+import { RouteFallback } from './RouteFallback'
 import { Wordmark } from './brand'
 import { ThemeToggle } from './ThemeToggle'
 
@@ -42,9 +43,9 @@ export function AppShell({ children, bare }: { children?: ReactNode; bare?: bool
         Bỏ qua đến nội dung chính
       </a>
 
-      <header className="sticky top-0 z-40 border-b border-line-200 bg-surface/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b border-line-200/80 bg-surface/85 shadow-[0_1px_2px_rgba(15,23,42,0.04)] backdrop-blur-md">
         <div className={cn(CONTAINER, 'flex h-14 items-center gap-6 lg:h-16')}>
-          <button onClick={() => navigate('onboarding', false)} aria-label="VitaP — về Trang chủ" className="shrink-0 rounded-lg">
+          <button type="button" onClick={() => navigate('onboarding', false)} aria-label="VitaP — về Trang chủ" className="shrink-0 rounded-lg">
             <Wordmark />
           </button>
 
@@ -56,17 +57,21 @@ export function AppShell({ children, bare }: { children?: ReactNode; bare?: bool
                 return (
                   <li key={t.route} className="relative flex h-full items-center">
                     <button
+                      type="button"
                       onClick={() => navigate(t.route, t.gated)}
                       aria-current={active ? 'page' : undefined}
                       className={cn(
-                        'flex h-10 items-center gap-2 rounded-lg px-3.5 text-[15px] font-medium transition-colors duration-150',
-                        active ? 'bg-brand-50 text-brand-ink' : 'text-ink-600 hover:bg-line-100 hover:text-ink-900',
+                        'flex h-10 items-center gap-2 rounded-xl px-3.5 text-[15px] font-medium transition-all duration-150',
+                        active
+                          ? 'bg-brand-50/90 text-brand-ink shadow-[inset_0_0_0_1px_rgba(36,87,197,0.12)] dark:shadow-[inset_0_0_0_1px_rgba(142,175,245,0.18)]'
+                          : 'text-ink-600 hover:bg-line-100/80 hover:text-ink-900',
                       )}
                     >
                       <t.icon size={18} aria-hidden />
                       {t.label}
                       {locked && <Lock size={13} className="text-ink-400" aria-label="Cần đăng nhập" />}
                     </button>
+                    {active && <span aria-hidden className="absolute right-3 bottom-0 left-3 h-0.5 rounded-full bg-brand-600" />}
                   </li>
                 )
               })}
@@ -82,18 +87,26 @@ export function AppShell({ children, bare }: { children?: ReactNode; bare?: bool
 
       {isBare ? (
         <main id="main-content" tabIndex={-1} className="outline-none">
-          {children ?? <Outlet />}
+          {children ?? (
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          )}
         </main>
       ) : (
         <main id="main-content" tabIndex={-1} className={cn(CONTAINER, 'pt-5 pb-20 outline-none lg:pt-8 lg:pb-16')}>
-          {children ?? <Outlet />}
+          {children ?? (
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          )}
         </main>
       )}
 
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="Điều hướng chính (di động)"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line-200 bg-surface/95 shadow-e2 backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line-200/80 bg-surface/90 shadow-e2 backdrop-blur-md lg:hidden"
       >
         <ul className="grid grid-cols-4">
           {TABS.map((t) => {
@@ -102,14 +115,15 @@ export function AppShell({ children, bare }: { children?: ReactNode; bare?: bool
             return (
               <li key={t.route}>
                 <button
+                  type="button"
                   onClick={() => navigate(t.route, t.gated)}
                   aria-current={active ? 'page' : undefined}
-                  className="flex h-14 w-full items-center justify-center px-1 text-xs font-medium"
+                  className="flex h-14 w-full items-center justify-center rounded-xl px-1 text-xs font-medium focus-visible:-outline-offset-2"
                 >
                   <span
                     className={cn(
-                      'flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 transition-colors duration-150',
-                      active ? 'bg-brand-50 text-brand-ink' : 'text-ink-600',
+                      'flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 transition-all duration-150',
+                      active ? 'bg-brand-50/95 text-brand-ink' : 'text-ink-600',
                     )}
                   >
                     <span className="relative">
@@ -139,6 +153,7 @@ function AccountButton() {
   if (isGuest)
     return (
       <button
+        type="button"
         onClick={() => openAuth({ variant: 'login' })}
         className="ml-1 flex h-10 items-center gap-2 rounded-full border border-line-200 pr-3.5 pl-1 text-sm font-medium text-ink-900 hover:bg-line-100"
       >
@@ -154,6 +169,7 @@ function AccountButton() {
     : 'ND'
   return (
     <button
+      type="button"
       onClick={() => !active && go('profile', undefined, route)}
       aria-label={`Hồ sơ sức khỏe của ${profile?.fullName || 'bạn'}`}
       aria-current={active ? 'page' : undefined}

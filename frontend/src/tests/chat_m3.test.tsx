@@ -548,3 +548,163 @@ it("ignores stale listMessages errors when switching sessions rapidly", async ()
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("renders a new-conversation button when EMERGENCY_REDIRECT locks the session and keeps the emergency session locked when reopened", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me") && method === "GET") {
+        return jsonResponse(user);
+      }
+      if (url.includes("/api/v1/ai/chat/sessions?") && method === "GET") {
+        return jsonResponse({ items: [], pagination: { page: 1, page_size: 50, total: 0 } });
+      }
+      if (url.endsWith("/api/v1/ai/chat/sessions") && method === "POST") {
+        return jsonResponse(
+          {
+            id: "sess-emer-new",
+            title: "Khó thở đột ngột",
+            context_mode: "PERSONAL",
+            created_at: "2026-12-09T09:30:00Z",
+            updated_at: "2026-12-09T09:30:00Z",
+          },
+          201,
+        );
+      }
+      if (url.endsWith("/api/v1/ai/chat/sessions/sess-emer-new/messages") && method === "POST") {
+        return jsonResponse({
+          user_message: {
+            id: "u-emer-new",
+            session_id: "sess-emer-new",
+            role: "USER",
+            content: "Tôi bị khó thở đột ngột và đau ngực",
+            created_at: "2026-12-09T09:30:01Z",
+          },
+          assistant_message: {
+            id: "a-emer-new",
+            session_id: "sess-emer-new",
+            role: "ASSISTANT",
+            created_at: "2026-12-09T09:30:02Z",
+            model_used: "NO_LLM",
+            answer: {
+              content: "Triệu chứng có dấu hiệu nguy hiểm. Vui lòng gọi 115 ngay.",
+              answer_status: "EMERGENCY_REDIRECT",
+              warning_level: "CRITICAL",
+              citations: [],
+              personal_context_used: [],
+              suggested_followups: [],
+              feedback: null,
+            },
+          },
+        });
+      }
+      if (url.includes("/preferences")) {
+        return jsonResponse({ ai_context_available: false });
+      }
+      return jsonResponse({ items: [], pagination: { page: 1, page_size: 100, total: 0 } });
+    }),
+  );
+
+  await establishSession(pair);
+  const ue = userEvent.setup();
+  mountChat();
+
+  const textarea = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+  await ue.type(textarea, "Tôi bị khó thở đột ngột và đau ngực");
+  await ue.click(screen.getByRole("button", { name: "Gửi" }));
+
+  await screen.findByText(/Triệu chứng có dấu hiệu nguy hiểm/);
+  expect(textarea.disabled).toBe(true);
+
+  const newChatCta = screen.getByRole("button", { name: /Bắt đầu cuộc trò chuyện mới/i });
+  await ue.click(newChatCta);
+
+  expect((screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement).disabled).toBe(false);
+
+  const prevSessionBtn = await screen.findByRole("button", { name: /^Khó thở đột ngột/ });
+  await ue.click(prevSessionBtn);
+  expect((screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement).disabled).toBe(true);
+});
+
+it("auto-resizes chat textarea on multiline input and resets height after send", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method || "GET").toUpperCase();
+      if (url.endsWith("/api/v1/auth/me") && method === "GET") {
+        return jsonResponse(user);
+      }
+      if (url.includes("/api/v1/ai/chat/sessions?") && method === "GET") {
+        return jsonResponse({ items: [], pagination: { page: 1, page_size: 50, total: 0 } });
+      }
+      if (url.endsWith("/api/v1/ai/chat/sessions") && method === "POST") {
+        return jsonResponse(
+          {
+            id: "sess-resize-1",
+            title: "Câu hỏi nhiều dòng",
+            context_mode: "PERSONAL",
+            created_at: "2026-12-09T09:40:00Z",
+            updated_at: "2026-12-09T09:40:00Z",
+          },
+          201,
+        );
+      }
+      if (url.endsWith("/api/v1/ai/chat/sessions/sess-resize-1/messages") && method === "POST") {
+        return jsonResponse({
+          user_message: {
+            id: "u-res-1",
+            session_id: "sess-resize-1",
+            role: "USER",
+            content: "Dòng 1\nDòng 2\nDòng 3",
+            created_at: "2026-12-09T09:40:01Z",
+          },
+          assistant_message: {
+            id: "a-res-1",
+            session_id: "sess-resize-1",
+            role: "ASSISTANT",
+            created_at: "2026-12-09T09:40:02Z",
+            model_used: "gemini-3.1-flash-lite",
+            answer: {
+              content: "Đã nhận câu hỏi nhiều dòng.",
+              answer_status: "ANSWERED",
+              warning_level: "INFO",
+              citations: [],
+              personal_context_used: [],
+              suggested_followups: [],
+              feedback: null,
+            },
+          },
+        });
+      }
+      if (url.includes("/preferences")) {
+        return jsonResponse({ ai_context_available: false });
+      }
+      return jsonResponse({ items: [], pagination: { page: 1, page_size: 100, total: 0 } });
+    }),
+  );
+
+  await establishSession(pair);
+  const ue = userEvent.setup();
+  mountChat();
+
+  const textarea = screen.getByLabelText("Nhập câu hỏi") as HTMLTextAreaElement;
+  let mockScrollHeight = 96;
+  Object.defineProperty(textarea, "scrollHeight", {
+    configurable: true,
+    get: () => (textarea.value ? mockScrollHeight : 40),
+  });
+
+  await ue.type(textarea, "Dòng 1{Shift>}{Enter}{/Shift}Dòng 2{Shift>}{Enter}{/Shift}Dòng 3");
+  expect(textarea.style.height).toBe("96px");
+
+  mockScrollHeight = 240;
+  await ue.type(textarea, "{Shift>}{Enter}{/Shift}Dòng 4");
+  expect(textarea.style.height).toBe("128px");
+
+  await ue.click(screen.getByRole("button", { name: "Gửi" }));
+  await screen.findByText("Đã nhận câu hỏi nhiều dòng.");
+  expect(textarea.style.height).toBe("auto");
+});
