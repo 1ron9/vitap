@@ -136,7 +136,8 @@ export function Result({
   const hasClari = !useReal && resolved.some((d) => d.name === 'Clarithromycin')
   const dupActiso = !useReal && resolved.some((d) => d.name === 'Cao Actiso') && resolved.some((d) => d.name === 'Boganic')
 
-  const rxDay = fmtDayMonth((rx ?? SAMPLE_RX).date)
+  const rxDate = rx?.date ?? (useReal ? new Date().toISOString().slice(0, 10) : SAMPLE_RX.date)
+  const rxDay = fmtDayMonth(rxDate)
   const askAssistant = (p: Pair) => {
     if (isGuest) return openAuth({ variant: 'guestGate', gate: 'Đăng ký để trò chuyện với trợ lý AI về đơn thuốc của bạn' })
     setChatDraft(`Giải thích cảnh báo tương tác giữa ${p.a} và ${p.b} trong đơn ${rxDay}`)
@@ -152,7 +153,7 @@ export function Result({
             <History size={18} className="text-brand-fg" aria-hidden />
             Đã lưu vào lịch sử
             <span className="font-normal text-ink-600">
-              · <Mono>{fmtDate((rx ?? SAMPLE_RX).date)}</Mono> · {drugs.length} thuốc
+              · <Mono>{fmtDate(rxDate)}</Mono> · {drugs.length} thuốc
             </span>
           </p>
           {rx && <RxStatusControl rx={rx} />}
@@ -175,20 +176,17 @@ export function Result({
       )}
 
       {anyUnresolved && (
-        <div className="sticky top-[120px] z-20 lg:top-[76px]">
-          <Banner
-            tone="warning"
-            icon={<BadgeQuestionMark size={20} />}
-            className="shadow-e1"
-            action={
-              <Button size="sm" variant="secondary" icon={<Pencil size={16} aria-hidden />} onClick={onFix} className="border-yellow-line">
-                Sửa tên thuốc
-              </Button>
-            }
-          >
-            {UNRESOLVED_BANNER}
-          </Banner>
-        </div>
+        <Banner
+          tone="warning"
+          icon={<BadgeQuestionMark size={20} />}
+          action={
+            <Button size="sm" variant="secondary" icon={<Pencil size={16} aria-hidden />} onClick={onFix} className="border-yellow-line">
+              Sửa tên thuốc
+            </Button>
+          }
+        >
+          {UNRESOLVED_BANNER}
+        </Banner>
       )}
 
       <section aria-labelledby="sec-ddi">
@@ -491,12 +489,16 @@ function DrugAccordion({ drug, onFix }: { drug: ResultDrug; onFix: () => void })
       </h3>
       {open && (
         <div id={pid} className="px-5 pb-5">
-          {drug.unresolved || !info ? (
+          {drug.unresolved ? (
             <div className="flex flex-col gap-3 rounded-lg bg-yellow-bg p-4 text-sm text-yellow-ink sm:flex-row sm:items-center">
               <p className="flex-1">Chưa có thông tin vì thuốc chưa nhận diện được.</p>
               <Button size="sm" variant="secondary" onClick={onFix} className="border-yellow-line">
                 Sửa tên thuốc
               </Button>
+            </div>
+          ) : !info ? (
+            <div className="rounded-lg bg-bg-50 p-4 text-sm text-ink-600">
+              Thuốc đã được nhận diện trong danh mục VitaP. Chưa có tóm tắt công dụng chi tiết hiển thị tại đây.
             </div>
           ) : (
             <>

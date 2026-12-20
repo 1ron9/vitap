@@ -72,6 +72,7 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
   const [ddiError, setDdiError] = useState<string | null>(null)
   const [remoteHits, setRemoteHits] = useState<CatalogDrugHit[]>([])
   const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
   const [recentLookups, setRecentLookups] = useState<RecentRecord[]>(() => getRecentLookups())
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -96,18 +97,25 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
     if (mockMode || !open || typedName.length < 2) {
       setRemoteHits([])
       setSearching(false)
+      setSearchError(null)
       return
     }
     const ctrl = new AbortController()
+    setRemoteHits([])
+    setSearchError(null)
     setSearching(true)
     const timer = window.setTimeout(() => {
       searchCatalogDrugs(typedName, ctrl.signal)
         .then((hits) => {
           setRemoteHits(hits)
+          setSearchError(null)
           setActive(0)
         })
         .catch(() => {
-          if (!ctrl.signal.aborted) setRemoteHits([])
+          if (!ctrl.signal.aborted) {
+            setRemoteHits([])
+            setSearchError('Không thể tra cứu cơ sở dữ liệu thuốc lúc này. Vui lòng thử lại.')
+          }
         })
         .finally(() => {
           if (!ctrl.signal.aborted) setSearching(false)
@@ -210,7 +218,7 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
           drugId: h.id,
         }))
       const exactRemote = remoteOpts.some((o) => o.name.toLowerCase() === typedName.toLowerCase())
-      if (typedName && !exactRemote && !alreadyNames.has(typedName.toLowerCase()) && !searching) {
+      if (typedName && !exactRemote && !alreadyNames.has(typedName.toLowerCase()) && !searching && !searchError) {
         remoteOpts.push({ key: `${typedName}-free`, name: typedName, free: true })
       }
       return remoteOpts
@@ -235,6 +243,7 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
     }
     setQ('')
     setRemoteHits([])
+    setSearchError(null)
     setActive(0)
     inputRef.current?.focus()
   }
@@ -311,12 +320,17 @@ export function Lookup({ preset }: { preset: { items: Item[]; checked: boolean }
             />
           </div>
 
-          {open && (options.length > 0 || searching) && (
+          {open && (options.length > 0 || searching || Boolean(searchError)) && (
             <ul id={`${id}-list`} role="listbox" className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-line-200 bg-surface p-1 shadow-e2">
               {searching && options.length === 0 && (
                 <li className="flex min-h-11 items-center gap-2.5 px-3 py-2 text-sm text-ink-600">
                   <Loader2 size={16} className="animate-spin text-brand-600" aria-hidden />
                   Đang tìm trong cơ sở dữ liệu thuốc…
+                </li>
+              )}
+              {searchError && !searching && (
+                <li role="alert" className="flex min-h-11 items-center gap-2.5 px-3 py-2 text-sm text-red-ink">
+                  {searchError}
                 </li>
               )}
               {options.map((o, i) => (

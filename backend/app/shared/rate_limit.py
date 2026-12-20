@@ -93,3 +93,11 @@ def limit_auth_register(request: Request) -> None:
         get_client_ip(request),
         settings.AUTH_REGISTER_RATE_LIMIT_PER_MINUTE,
     )
+
+
+def limit_interaction_check(request: Request) -> None:
+    enforce_rate_limit(
+        "interaction_check",
+        get_client_ip(request),
+        settings.INTERACTION_CHECK_RATE_LIMIT_PER_MINUTE,
+    )
