@@ -258,6 +258,34 @@ describe("M1 real UI", () => {
     });
     expect((title as HTMLInputElement).value).toBe("Tiêu đề mới");
   });
+
+  it("blocks invalid end-before-start date filters in Journal with clear Vietnamese error", async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/me")) return json(user);
+      return json(empty);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    await establishSession(pair);
+    mount(<RealJournal />);
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => String(url).includes("/health/entries?"))).toBe(true),
+    );
+    await waitFor(() => expect(screen.queryByText("Đang tải…")).toBeNull());
+
+    await userEvent.type(screen.getByLabelText("Từ ngày"), "2026-12-18");
+    await waitFor(() =>
+      expect(fetcher.mock.calls.some(([url]) => String(url).includes("from=2026-12-17T17"))).toBe(
+        true,
+      ),
+    );
+    await waitFor(() => expect(screen.queryByText("Đang tải…")).toBeNull());
+    const callsBeforeInvalid = fetcher.mock.calls.length;
+
+    await userEvent.type(screen.getByLabelText("Đến ngày (bao gồm)"), "2026-12-10");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.");
+    expect(fetcher.mock.calls.length).toBe(callsBeforeInvalid);
+  });
 });
 
 describe("session and request isolation", () => {

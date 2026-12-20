@@ -1,5 +1,7 @@
 import { lazy, Suspense } from "react";
-import { Card, Skeleton } from "@/components/ui";
+import { Link } from "react-router-dom";
+import { ChartLine } from "lucide-react";
+import { Card, EmptyState, Skeleton } from "@/components/ui";
 import { useHealthQuery } from "./hooks";
 import { QueryState } from "./ui";
 import { analyticsPath, type DateRange } from "./dashboard-data";
@@ -32,6 +34,7 @@ export function AnalyticsView({
   const path = analyticsPath(metric, range, granularity);
   const query = useHealthQuery<Analytics>(path);
   const data = query.data;
+  const allEmpty = Boolean(data && data.buckets.every((bucket) => bucket.count === 0));
   return (
     <QueryState query={query}>
       {data && (
@@ -56,65 +59,77 @@ export function AnalyticsView({
               </ul>
             </div>
           )}
-          {data.buckets.every((bucket) => bucket.count === 0) && (
-            <p>Chưa có số đo {metrics[metric].label.toLowerCase()} trong khoảng này.</p>
-          )}
-          <Suspense fallback={<Skeleton className="h-[280px] w-full" />}>
-            <AnalyticsChart
-              buckets={data.buckets}
-              label={metrics[metric].label}
-              unit={data.unit}
-              bloodPressure={metric === "BLOOD_PRESSURE"}
+          {allEmpty ? (
+            <EmptyState
+              icon={<ChartLine size={22} />}
+              title={`Chưa có số đo ${metrics[metric].label.toLowerCase()} trong khoảng này.`}
+              body="Thêm ghi chép mới trong Sổ tay để xem biểu đồ và bảng thống kê."
+              action={
+                <Link className="text-sm font-medium text-brand-fg underline" to="/journal">
+                  Mở Sổ tay
+                </Link>
+              }
             />
-          </Suspense>
-          <div
-            className="mt-5 overflow-x-auto"
-            tabIndex={0}
-            role="region"
-            aria-label="Bảng thống kê số đo"
-          >
-            <table className="w-full text-left text-sm">
-              <caption className="mb-2 text-left font-semibold">Bảng thống kê số đo</caption>
-              <thead>
-                <tr className="border-b border-line-200">
-                  <th scope="col" className="p-2">
-                    Khoảng lịch
-                  </th>
-                  <th scope="col" className="p-2">
-                    Lần đo
-                  </th>
-                  <th scope="col" className="p-2">
-                    {metric === "BLOOD_PRESSURE"
-                      ? "Tâm thu TB / thấp / cao"
-                      : "Trung bình / thấp / cao"}
-                  </th>
-                  {metric === "BLOOD_PRESSURE" && (
-                    <th scope="col" className="p-2">
-                      Tâm trương TB / thấp / cao
-                    </th>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {data.buckets.map((bucket) => (
-                  <tr key={bucket.period_start} className="border-b border-line-200">
-                    <td className="p-2 whitespace-nowrap">{bucketLabel(bucket)}</td>
-                    <td className="p-2">{bucket.count}</td>
-                    <td className="p-2 whitespace-nowrap">
-                      {value(bucket.average)} / {value(bucket.minimum)} / {value(bucket.maximum)}{" "}
-                      {data.unit}
-                    </td>
-                    {metric === "BLOOD_PRESSURE" && (
-                      <td className="p-2 whitespace-nowrap">
-                        {value(bucket.secondary_average)} / {value(bucket.secondary_minimum)} /{" "}
-                        {value(bucket.secondary_maximum)} {data.unit}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          ) : (
+            <>
+              <Suspense fallback={<Skeleton className="h-[280px] w-full" />}>
+                <AnalyticsChart
+                  buckets={data.buckets}
+                  label={metrics[metric].label}
+                  unit={data.unit}
+                  bloodPressure={metric === "BLOOD_PRESSURE"}
+                />
+              </Suspense>
+              <div
+                className="mt-5 overflow-x-auto"
+                tabIndex={0}
+                role="region"
+                aria-label="Bảng thống kê số đo"
+              >
+                <table className="w-full text-left text-sm">
+                  <caption className="mb-2 text-left font-semibold">Bảng thống kê số đo</caption>
+                  <thead>
+                    <tr className="border-b border-line-200">
+                      <th scope="col" className="p-2">
+                        Khoảng lịch
+                      </th>
+                      <th scope="col" className="p-2">
+                        Lần đo
+                      </th>
+                      <th scope="col" className="p-2">
+                        {metric === "BLOOD_PRESSURE"
+                          ? "Tâm thu TB / thấp / cao"
+                          : "Trung bình / thấp / cao"}
+                      </th>
+                      {metric === "BLOOD_PRESSURE" && (
+                        <th scope="col" className="p-2">
+                          Tâm trương TB / thấp / cao
+                        </th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.buckets.map((bucket) => (
+                      <tr key={bucket.period_start} className="border-b border-line-200">
+                        <td className="p-2 whitespace-nowrap">{bucketLabel(bucket)}</td>
+                        <td className="p-2">{bucket.count}</td>
+                        <td className="p-2 whitespace-nowrap">
+                          {value(bucket.average)} / {value(bucket.minimum)} /{" "}
+                          {value(bucket.maximum)} {data.unit}
+                        </td>
+                        {metric === "BLOOD_PRESSURE" && (
+                          <td className="p-2 whitespace-nowrap">
+                            {value(bucket.secondary_average)} / {value(bucket.secondary_minimum)}{" "}
+                            / {value(bucket.secondary_maximum)} {data.unit}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </Card>
       )}
     </QueryState>

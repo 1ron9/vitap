@@ -1,11 +1,13 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button, Card, PageHeader, Skeleton } from "@/components/ui";
+import { ChartLine } from "lucide-react";
+import { Button, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui";
 import { Field, HealthGate, QueryState, inputClass } from "./ui";
 import { useHealthQuery } from "./hooks";
 import {
   chartPoints,
   dashboardBounds,
+  dashboardRangeError,
   loadObservationSeries,
   observationsPath,
   presetRange,
@@ -99,11 +101,17 @@ function DashboardMeasurements({
   const { name, unit } = { name: metrics[metric].label, unit: metrics[metric].unit };
   if (!items.length)
     return (
-      <Card className="p-5">
-        <p>Chưa có số đo {name.toLowerCase()} trong khoảng này.</p>
-        <Link className="text-brand-600 underline" to="/journal">
-          Mở Sổ tay
-        </Link>
+      <Card>
+        <EmptyState
+          icon={<ChartLine size={22} />}
+          title={`Chưa có số đo ${name.toLowerCase()} trong khoảng này.`}
+          body="Hãy thêm chỉ số trong Sổ tay để xem biểu đồ và bảng số đo gốc."
+          action={
+            <Link className="text-sm font-medium text-brand-fg underline" to="/journal">
+              Mở Sổ tay
+            </Link>
+          }
+        />
       </Card>
     );
   return (
@@ -142,6 +150,7 @@ function HealthDashboardContent() {
   const [view, setView] = useState<"raw" | "analytics">("raw");
   const [granularity, setGranularity] = useState<AnalyticsGranularity>("day");
   const bounds = dashboardBounds(range);
+  const rangeError = dashboardRangeError(range);
   const path = view === "raw" && bounds ? observationsPath(metric, bounds) : null;
   const query = useHealthQuery(path, loadObservationSeries);
 
@@ -232,12 +241,14 @@ function HealthDashboardContent() {
         )}
       </Card>
       {!bounds ? (
-        <p role="alert">Chọn đủ ngày bắt đầu và kết thúc, theo thứ tự và trong tối đa 366 ngày.</p>
+        <p role="alert" className="text-sm font-medium text-red-ink">
+          {rangeError}
+        </p>
       ) : view === "analytics" ? (
         <AnalyticsView metric={metric} range={range} granularity={granularity} />
       ) : query.loading ? (
         <div role="status">
-          <span className="sr-only">Đang tải số đo…</span>
+          <p className="mb-2 text-sm text-ink-600">Đang tải số đo…</p>
           <Skeleton className="h-72 w-full" />
         </div>
       ) : (

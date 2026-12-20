@@ -88,12 +88,15 @@ function JournalContent() {
     [metric, setMetric] = useState(""),
     [from, setFrom] = useState(""),
     [to, setTo] = useState("");
+  const invalidRange = Boolean(from && to && from > to);
   const params = new URLSearchParams({
     page: String(page),
-    ...dayBounds(from, to),
+    ...(invalidRange ? {} : dayBounds(from, to)),
     ...(metric ? { observation_type: metric } : {}),
   });
-  const list = useHealthQuery<Page<Entry>>(entryId ? null : `/entries?${params}`);
+  const list = useHealthQuery<Page<Entry>>(
+    entryId || invalidRange ? null : `/entries?${params}`,
+  );
   const detail = useHealthQuery<Entry>(entryId ? `/entries/${encodeURIComponent(entryId)}` : null);
   const query = entryId ? detail : list;
   const entries = entryId ? (detail.data ? [detail.data] : []) : list.data?.items;
@@ -159,7 +162,12 @@ function JournalContent() {
           </Field>
         </div>
       )}
-      <QueryState query={query}>
+      {!entryId && invalidRange ? (
+        <p role="alert" className="mb-4 text-sm font-medium text-red-ink">
+          Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.
+        </p>
+      ) : (
+        <QueryState query={query}>
         <div className="grid gap-4">
           {entries?.map((e) => (
             <Card key={e.id} className="p-5">
@@ -225,7 +233,8 @@ function JournalContent() {
             </Button>
           </div>
         )}
-      </QueryState>
+        </QueryState>
+      )}
       {edit && (
         <EntryForm
           key={edit === "new" ? "new" : edit.id}

@@ -33,6 +33,24 @@ export function dashboardBounds(range: DateRange): DateRange | null {
   }
 }
 
+export function dashboardRangeError(range: DateRange): string | null {
+  if (!range.from || !range.to) {
+    return "Vui lòng chọn đủ cả ngày bắt đầu và ngày kết thúc.";
+  }
+  if (range.from > range.to) {
+    return "Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.";
+  }
+  try {
+    const { from, to } = dayBounds(range.from, range.to);
+    const length = Date.parse(to) - Date.parse(from);
+    if (!Number.isFinite(length) || length <= 0) return "Ngày không hợp lệ.";
+    if (length > 366 * DAY_MS) return "Khoảng thời gian thống kê tối đa là 366 ngày.";
+    return null;
+  } catch {
+    return "Ngày không hợp lệ.";
+  }
+}
+
 export function observationsPath(metric: Metric, bounds: DateRange) {
   return `/observations?${new URLSearchParams({ observation_type: metric, ...bounds })}`;
 }
