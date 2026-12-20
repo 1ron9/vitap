@@ -184,4 +184,4 @@ export const BACKEND_LIMITS = {
   heartRate: [25, 250],
 } as const
 
-export const MAX_UPLOAD_MB = 20
+export const MAX_UPLOAD_MB = 10
