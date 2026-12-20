@@ -196,7 +196,7 @@
     }
   ],
   "artifacts": {
-    "report_json": "vitap/docs/testing/ev06_zero_trust_report.json",
-    "raw_log": "vitap/docs/testing/ev06_zero_trust_log.txt"
+    "report_json": "docs/testing/ev06_zero_trust_report.json",
+    "raw_log": "archived-on-drive"
   }
 }

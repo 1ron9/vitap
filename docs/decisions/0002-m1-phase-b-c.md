@@ -3,7 +3,7 @@
 - Trạng thái: Proposed cho review repo; BC01–BC04 đã được người dùng xác nhận trong chat.
 - Ngày: 23/11/2026 (Asia/Saigon).
 - Module: M1 Dashboard, Journal, analytics.
-- Nguồn: [bàn giao B/C và các PR](../m1-phase-b-c.md), API-01 v1.0 và DB-01 v3.0 theo [DRIVE_GUIDE](../DRIVE_GUIDE.md).
+- Nguồn: [bàn giao B/C và các PR](../history/m1-phase-b-c.md), API-01 v1.0 và DB-01 v3.0.
 
 ## Bối cảnh
 
@@ -28,7 +28,7 @@ chỉ số và dải tham chiếu; entry chưa lưu đủ bối cảnh đo để
 ## Ảnh hưởng và xác minh
 
 Schema thêm index cho triệu chứng, không thêm bảng aggregate. Hợp đồng mới nằm
-trong [OpenAPI](../../contracts/openapi.json). [Bàn giao B/C](../m1-phase-b-c.md)
+trong [OpenAPI](../../contracts/openapi.json). [Bàn giao B/C](../history/m1-phase-b-c.md)
 ghi commit/CI, khác biệt với Timeline và giới hạn chưa làm. Trạng thái ADR vẫn
 `Proposed` cho tới khi quy trình review của nhóm chấp nhận; việc merge task vào
 `dev` không tự thay đổi trạng thái ADR.

@@ -1,6 +1,6 @@
 # M1 Đợt A — API, UI và nghiệm thu
 
-Đợt A triển khai hồ sơ, bệnh nền/dị ứng, Journal với 4 metric hiện có trên UI, declarations/preferences và medication courses theo [quyết định 0001](decisions/0001-m1-phase-a.md). Code ở backend/app/modules/health và frontend/src/features/health. [OpenAPI](../contracts/openapi.json) là contract endpoint thực thi.
+Đợt A triển khai hồ sơ, bệnh nền/dị ứng, Journal với 4 metric hiện có trên UI, declarations/preferences và medication courses theo [quyết định 0001](../decisions/0001-m1-phase-a.md). Code ở backend/app/modules/health và frontend/src/features/health. [OpenAPI](../../contracts/openapi.json) là contract endpoint thực thi.
 
 ## Chạy và migration
 

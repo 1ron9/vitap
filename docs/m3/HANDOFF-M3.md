@@ -102,10 +102,9 @@ vitap/
 │       ├── benchmark_ragas.py      # Đánh giá 50 câu Golden QA bằng Ragas hoặc Gemini Judge
 │       ├── golden_qa_50.json, sample_emergency_cases.json
 │       └── reports/                # benchmark_report_ms3.json, benchmark_report_ms4.json
-└── docs/m3/
-    ├── HANDOFF-M3.md               # Tài liệu bàn giao này
-    ├── M3_PLAN_PHONG.md, M3_PLAN_TRI.md
-    └── M3_TESTING_AND_MILESTONE4_REPORT.md
+└── docs/
+    ├── m3/HANDOFF-M3.md, M3_TESTING_AND_MILESTONE4_REPORT.md
+    └── history/M3_PLAN_PHONG.md, M3_PLAN_TRI.md
 ```
 
 ---

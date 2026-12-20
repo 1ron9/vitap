@@ -1,8 +1,16 @@
 # VitaP — Sổ tay sức khỏe cá nhân
 
+[![CI](https://github.com/1ron9/vitap/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/1ron9/vitap/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19%20%2B%20Vite-61DAFB?logo=react&logoColor=111827)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791?logo=postgresql&logoColor=white)
+
 VitaP là đồ án Nhập môn Công nghệ Phần mềm tại Trường Đại học Khoa học Tự nhiên,
 ĐHQG-HCM. Dự án hướng tới quản lý hồ sơ sức khỏe, số hóa đơn thuốc, tra cứu tương tác
 thuốc và trợ lý thông tin y tế có dẫn nguồn.
+
+> **Demo trực tuyến:** Web App tại [`vitap-vn.vercel.app`](https://vitap-vn.vercel.app) · API Docs tại [`vitap-api.duckdns.org/docs`](https://vitap-api.duckdns.org/docs)
 
 ## Chức năng và trạng thái
 
@@ -13,9 +21,9 @@ thuốc và trợ lý thông tin y tế có dẫn nguồn.
 | **M2 — Thuốc, OCR & DDI** | Quét đơn thuốc bất đồng bộ bằng **Hybrid OCR 3 tầng** (`PaddleOCR + VietOCR` → `Text-LLM` → `Gemini VLM`), private storage xóa EXIF GPS, UI review/save đơn riêng tư, tra cứu thuốc/hoạt chất (DAV/DDInter) & Rule Engine DDI 4 trạng thái | DDI Rule Engine (`EV-03`: 30/30 — 100%); dữ liệu đầy đủ nạp qua `data_seed.import_m2_v1` |
 | **M3 — Trợ lý AI (RAG)** | 7 endpoint `/api/v1/ai/*` & Chatbot UI đa phiên (`PERSONAL`/`GENERAL`), kết nối ngữ cảnh M1 & tương tác thuốc M2, Hybrid RAG (`pgvector` 768d + `pg_trgm` RRF + BGE reranker circuit breaker), guardrails 3 lớp (cấp cứu 115, chặn đổi liều, citation `[n]`) | Hỗ trợ chạy offline (`USE_MOCK_AI=true`) hoặc live (`Gemini` → `Groq` + `Ollama` `nomic-embed-text-v2-moe`) |
 
-Frontend dùng React/TypeScript/Vite. Đọc thêm [hướng dẫn Đợt A](docs/m1-phase-a.md),
-[bàn giao Đợt B/C](docs/m1-phase-b-c.md), [hướng dẫn Dashboard](docs/m1-dashboard.md) và
-[bàn giao M3](docs/m3/HANDOFF-M3.md). Fixture và dữ liệu demo chỉ phục vụ kiểm thử/trình diễn,
+Frontend dùng React/TypeScript/Vite. Đọc thêm [hướng dẫn Dashboard](docs/m1-dashboard.md),
+[bàn giao M3](docs/m3/HANDOFF-M3.md) và các tài liệu lưu trữ Đợt A/B/C trong
+[docs/history/](docs/README.md). Fixture và dữ liệu demo chỉ phục vụ kiểm thử/trình diễn,
 không phải bằng chứng y khoa.
 
 ## Chạy dự án
@@ -97,13 +105,13 @@ Mật khẩu dùng chung cho cả 3 tài khoản demo: `Vitap@Dev2026`.
 Bắt đầu từ [mục lục docs/](docs/README.md). Tài liệu cấp dự án được quản lý trong Git;
 Drive lưu nguồn làm việc và dataset lớn.
 
-- [Drive chung của nhóm](https://drive.google.com/drive/folders/1_ik5G4XIdZu2JeFgXxFPTC7FoMAGTaZg) và [hướng dẫn tìm/đọc nguồn tài liệu](docs/DRIVE_GUIDE.md)
+- [Drive chung của nhóm](https://drive.google.com/drive/folders/1_ik5G4XIdZu2JeFgXxFPTC7FoMAGTaZg) (lưu dataset lớn, DB snapshot & tài liệu làm việc)
+- [Mục lục tài liệu](docs/README.md) & [tài liệu lịch sử](docs/history/codebase-migration.md)
 - [Kiến trúc và ranh giới module](docs/architecture.md)
 - [Phát triển, migration và kiểm thử](docs/development.md)
 - [Kế hoạch triển khai & vận hành demo (Sprint 7)](docs/DEPLOYMENT_PLAN.md)
 - [Đóng góp và quy trình nhánh](CONTRIBUTING.md)
 - [Hợp đồng API](contracts/README.md), [OpenAPI hiện hành](contracts/openapi.json)
-- [Lịch sử tổ chức lại codebase](docs/history/codebase-migration.md)
 
 `main` lưu phiên bản nhóm đã chốt; `dev` là nhánh tích hợp và thử nghiệm lâu dài.
 Tính năng mới đi qua PR vào `dev` trước khi phát hành sang `main` qua PR đã duyệt.

@@ -8,4 +8,4 @@ Real mode reads only backend health data. `mock.ts` is an explicit offline adapt
 with separate storage and the same DTOs. `compatibility.ts` supplies the older Chat UI
 with permitted health context. Real Dashboard charts are deferred to Phase B.
 
-Contract, runtime setup and acceptance: [docs/m1-phase-a.md](../../../../docs/m1-phase-a.md).
+Contract, runtime setup and acceptance: [docs/history/m1-phase-a.md](../../../../docs/history/m1-phase-a.md).
