@@ -11,6 +11,7 @@ from ..config import AiAssistantSettings
 from ..domain import RetrievedChunk
 from ..repositories.knowledge_repo import KnowledgeRepository
 from .embeddings.ollama_nomic import EmbeddingsPort
+from .query_expansion import expand_bilingual_query
 from .reranking.bge_client import RerankerPort, RerankerUnavailable
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,17 @@ class KnowledgeRetriever:
         self.embeddings, self.repo, self.reranker, self.s = embeddings, repo, reranker, settings
 
     async def retrieve(self, session: AsyncSession, query: str) -> RetrievalResult:
+        primary = await self._search_and_filter(session, query)
+        if primary.sufficient:
+            return primary
+        en_query = expand_bilingual_query(query)
+        if en_query:
+            expanded = await self._search_and_filter(session, en_query)
+            if expanded.sufficient:
+                return expanded
+        return primary
+
+    async def _search_and_filter(self, session: AsyncSession, query: str) -> RetrievalResult:
         # 1) Embedding + hybrid; nếu embedding lỗi → chỉ tìm từ khóa (không làm sập luồng chat)
         qvec = None
         if self.embeddings is not None:

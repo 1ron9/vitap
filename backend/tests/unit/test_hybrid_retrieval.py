@@ -108,17 +108,32 @@ class _StubAsyncSession:
 
 
 class _StubHybridRepo:
-    def __init__(self, chunks: list[RetrievedChunk]) -> None:
-        self._chunks = chunks
+    def __init__(self, chunks: list[RetrievedChunk] | list[list[RetrievedChunk]]) -> None:
+        if chunks and isinstance(chunks[0], list):
+            self._scripted: list[list[RetrievedChunk]] | None = [list(batch) for batch in chunks]  # type: ignore[arg-type]
+            self._chunks: list[RetrievedChunk] = []
+        else:
+            self._scripted = None
+            self._chunks = list(chunks)  # type: ignore[arg-type]
         self.calls: int = 0
+        self.queries: list[str] = []
+
+    def _next_chunks(self) -> list[RetrievedChunk]:
+        if self._scripted is not None:
+            return list(self._scripted.pop(0)) if self._scripted else []
+        return list(self._chunks)
 
     async def hybrid_search(self, *args, **kwargs) -> list[RetrievedChunk]:
         self.calls += 1
-        return list(self._chunks)
+        query = kwargs.get("query") if "query" in kwargs else (args[1] if len(args) > 1 else args[0])
+        self.queries.append(str(query))
+        return self._next_chunks()
 
     async def lexical_search(self, *args, **kwargs) -> list[RetrievedChunk]:
         self.calls += 1
-        return list(self._chunks)
+        query = kwargs.get("query") if "query" in kwargs else (args[1] if len(args) > 1 else args[0])
+        self.queries.append(str(query))
+        return self._next_chunks()
 
 
 def _build_bge_client(base_url: str, handler, *, timeout_s: float = 3.0, **extra):
@@ -357,3 +372,69 @@ def test_min_rerank_score_threshold_0_35_separates_relevant_vs_noise():
         kept_035 = [rel for score, rel in samples if score >= 0.35]
         dropped_035 = [rel for score, rel in samples if score < 0.35]
         assert all(kept_035) and not any(dropped_035)
+
+
+def test_retriever_expands_vietnamese_query_with_pure_english_only_when_primary_insufficient():
+    async def _run():
+        c_low = _make_chunk(
+            "Low Relevance",
+            "Unrelated note.",
+            rrf_score=0.015,
+            vector_similarity=0.418,
+            lexical_score=None,
+        )
+        c_cold = _make_chunk(
+            "Common Cold",
+            "Rest, stay hydrated, and use saline nasal spray for common cold symptoms.",
+            rrf_score=0.032,
+            vector_similarity=0.72,
+            lexical_score=0.58,
+        )
+
+        repo = _StubHybridRepo([[c_low], [c_cold]])
+        retriever = _build_retriever(repo, _StubEmbedder(), None, _make_settings())
+
+        res = await _run_retrieve(retriever, "Bị cảm cúm nên chăm sóc như thế nào?")
+        assert res.mode == "RRF_FALLBACK"
+        assert [c.title for c in res.chunks] == ["Common Cold"]
+        assert repo.calls == 2
+        assert repo.queries[1] == "common cold"
+        assert all(ord(ch) < 128 for ch in repo.queries[1])
+
+    asyncio.run(_run())
+
+
+def test_retriever_skips_expansion_when_primary_already_sufficient():
+    async def _run():
+        c_atorvastatin = _make_chunk(
+            "Atorvastatin",
+            "Avoid large amounts of grapefruit juice while taking atorvastatin.",
+            rrf_score=0.030,
+            vector_similarity=0.655,
+            lexical_score=0.40,
+        )
+
+        repo = _StubHybridRepo([c_atorvastatin])
+        retriever = _build_retriever(repo, _StubEmbedder(), None, _make_settings())
+
+        res = await _run_retrieve(retriever, "Đang uống Atorvastatin có nên ăn bưởi không?")
+        assert repo.calls == 1
+        assert [c.title for c in res.chunks] == ["Atorvastatin"]
+
+    asyncio.run(_run())
+
+
+def test_retriever_still_abstains_when_expanded_results_below_floor():
+    async def _run():
+        c1 = _make_chunk("Low 1", "Unrelated.", rrf_score=0.010, vector_similarity=0.35, lexical_score=None)
+        c2 = _make_chunk("Low 2", "Unrelated.", rrf_score=0.010, vector_similarity=0.35, lexical_score=None)
+
+        repo = _StubHybridRepo([[c1], [c2]])
+        retriever = _build_retriever(repo, _StubEmbedder(), None, _make_settings())
+
+        res = await _run_retrieve(retriever, "Bị cảm cúm nên chăm sóc như thế nào?")
+        assert repo.calls == 2
+        assert res.chunks == []
+        assert res.sufficient is False
+
+    asyncio.run(_run())
