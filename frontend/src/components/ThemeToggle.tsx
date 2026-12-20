@@ -6,6 +6,7 @@ export function ThemeToggle() {
   const dark = theme === 'dark'
   return (
     <button
+      type="button"
       onClick={toggleTheme}
       aria-label={dark ? 'Chuyển sang chế độ sáng' : 'Chuyển sang chế độ tối'}
       title={dark ? 'Chế độ sáng' : 'Chế độ tối'}
